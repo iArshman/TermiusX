@@ -268,7 +268,10 @@ fun WelcomeOnboardingScreen(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
+                if (w <= 0f || h <= 0f) return@Canvas
                 val dy = 0f
+                val primaryRadius = (w * 0.78f).coerceAtLeast(1f)
+                val secondaryRadius = (w * 0.55f).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -277,9 +280,9 @@ fun WelcomeOnboardingScreen(
                             Color.Transparent
                         ),
                         center = Offset(w * 0.5f, h * 0.25f + dy * 0.4f),
-                        radius = w * 0.78f
+                        radius = primaryRadius
                     ),
-                    radius = w * 0.78f,
+                    radius = primaryRadius,
                     center = Offset(w * 0.5f, h * 0.25f + dy * 0.4f)
                 )
                 drawCircle(
@@ -289,9 +292,9 @@ fun WelcomeOnboardingScreen(
                             Color.Transparent
                         ),
                         center = Offset(w * 0.85f, h * 0.76f - dy * 0.4f),
-                        radius = w * 0.55f
+                        radius = secondaryRadius
                     ),
-                    radius = w * 0.55f,
+                    radius = secondaryRadius,
                     center = Offset(w * 0.85f, h * 0.76f - dy * 0.4f)
                 )
                 drawCircle(

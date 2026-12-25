@@ -59,12 +59,10 @@ sealed class PinVerifyResult {
 }
 
 class TermiVaultViewModel(
-    application: Application,
-    val container: AppContainer
+    application: Application
 ) : AndroidViewModel(application) {
 
-    constructor(application: Application) : this(application, AppContainer(application))
-
+    val container: AppContainer = AppContainer(application)
     val repository: VaultRepository = container.vaultRepository
     val prefsRepository: UserPreferencesRepository = container.preferencesRepository
     val sessionManager: TerminalSessionManager = container.sessionManager

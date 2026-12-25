@@ -181,10 +181,12 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         latestIntent.value = intent
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-        )
+        runCatching {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            )
+        }
 
         setContent {
             val viewModel: TermiVaultViewModel = viewModel()
@@ -200,12 +202,14 @@ class MainActivity : FragmentActivity() {
             val resolvedDarkBars = terminalDarkBarOverride ?: isDarkTheme
 
             LaunchedEffect(resolvedDarkBars) {
-                val style = if (resolvedDarkBars) {
-                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                runCatching {
+                    val style = if (resolvedDarkBars) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
             TermiVaultTheme(
@@ -214,7 +218,9 @@ class MainActivity : FragmentActivity() {
                 amoledBlack = prefs.amoledBlackEnabled
             ) {
                 val deviceSupportsAuth = remember {
-                    BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+                    runCatching {
+                        BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+                    }.getOrDefault(false)
                 }
                 var biometricError by remember { mutableStateOf<String?>(null) }
 

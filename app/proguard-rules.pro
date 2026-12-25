@@ -46,5 +46,16 @@
     public static ** valueOf(java.lang.String);
 }
 
+# Keep AndroidViewModel / ViewModel reflective constructors used by ViewModelProvider
+-keep class com.termiusx.ui.TermiVaultViewModel {
+    public <init>(android.app.Application);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keep class * extends androidx.lifecycle.ViewModel {
+    public <init>(...);
+}
+
 # Keep Kotlin metadata for reflection / Moshi KotlinJsonAdapterFactory fallback
 -keep class kotlin.Metadata { *; }

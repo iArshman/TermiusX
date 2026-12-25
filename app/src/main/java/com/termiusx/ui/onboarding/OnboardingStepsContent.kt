@@ -236,9 +236,10 @@ internal fun OnboardingWelcomeStep(
                     .size(148.dp)
                     .rotate(if (reducedMotion) 0f else scallopRot)
             ) {
+                val baseR = size.minDimension * 0.45f
+                if (baseR <= 0f) return@Canvas
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val baseR = size.minDimension * 0.45f
                 val lobes = 10
                 val steps = 120
                 val path = Path()
@@ -842,6 +843,7 @@ internal fun OnboardingPermissionsStep(
                     val strokePx = 5.dp.toPx()
                     val inset = strokePx / 2f + 2.dp.toPx()
                     val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                    if (arcSize.width <= 0f || arcSize.height <= 0f) return@Canvas
                     drawArc(
                         color = heroAccent.copy(alpha = 0.16f),
                         startAngle = -90f,

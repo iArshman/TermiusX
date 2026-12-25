@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -14,6 +15,7 @@ import com.termiusx.monitor.ServerOpsParsers
 import com.termiusx.monitor.WolHostConfig
 import com.termiusx.ui.theme.TerminalFontOption
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "termivault_prefs")
@@ -164,7 +166,9 @@ class UserPreferencesRepository(private val context: Context) {
         val WOL_CONFIGS = stringPreferencesKey("wol_configs_v1")
     }
 
-    val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+    val preferences: Flow<UserPreferences> = context.dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs ->
         UserPreferences(
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
             appThemeMode = prefs[Keys.APP_THEME_MODE]?.let {
@@ -228,7 +232,7 @@ class UserPreferencesRepository(private val context: Context) {
             localShellInitCmd = prefs[Keys.LOCAL_SHELL_INIT_CMD] ?: "",
             wolConfigs = ServerOpsParsers.decodeWolConfigs(prefs[Keys.WOL_CONFIGS].orEmpty())
         )
-    }
+    }.catch { emit(UserPreferences()) }
 
     suspend fun setOnboardingCompleted(completed: Boolean) = context.dataStore.edit { it[Keys.ONBOARDING_DONE] = completed }
     suspend fun updateAppThemeMode(mode: AppThemeMode) = context.dataStore.edit { it[Keys.APP_THEME_MODE] = mode.name }
