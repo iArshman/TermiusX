@@ -310,14 +310,14 @@ private fun ProcessRowCard(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "CPU ${String.format(Locale.US, "%.1f%%", proc.cpuPercent)}",
+                        text = "CPU ${String.format(Locale.getDefault(), "%.1f%%", proc.cpuPercent)}",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = cpuColor
                     )
                     Text(
-                        text = "RAM ${String.format(Locale.US, "%.1f%%", proc.memPercent)} (${formatByteCount(proc.rssKb * 1024L)})",
+                        text = "RAM ${String.format(Locale.getDefault(), "%.1f%%", proc.memPercent)} (${formatByteCount(proc.rssKb * 1024L)})",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,

@@ -74,10 +74,14 @@ internal class SftpSessionDelegate(
         host: HostEntity,
         defaultThemeId: String,
         initialPath: String? = null,
-        pendingUploadUri: android.net.Uri? = null
+        pendingUploadUri: android.net.Uri? = null,
+        useScpFallback: Boolean = false
     ): String {
         val existing = _sftpTabs.value.firstOrNull { it.hostId == host.id }
-        if (existing != null && sftpSessions[existing.id]?.isConnected() == true) {
+        if (existing != null &&
+            sftpSessions[existing.id]?.isConnected() == true &&
+            existing.isScpFallback == useScpFallback
+        ) {
             _activeSftpTabId.value = existing.id
             if (!initialPath.isNullOrBlank()) {
                 navigateSftp(existing.id, initialPath)
@@ -99,7 +103,8 @@ internal class SftpSessionDelegate(
                 hostAddress = host.address,
                 currentPath = initialPath?.ifBlank { "/" } ?: "/",
                 isLoading = true,
-                canUseSudo = canUseSudo
+                canUseSudo = canUseSudo,
+                isScpFallback = useScpFallback
             )
             _sftpTabs.update { it + tab }
         } else {
@@ -108,7 +113,8 @@ internal class SftpSessionDelegate(
                     if (it.id == tabId) it.copy(
                         isLoading = true,
                         errorMessage = null,
-                        canUseSudo = canUseSudo
+                        canUseSudo = canUseSudo,
+                        isScpFallback = useScpFallback
                     ) else it
                 }
             }
@@ -130,13 +136,31 @@ internal class SftpSessionDelegate(
                     onVerifyHostKey = { prompt -> onVerifyHostKey(prompt) },
                     onKeyboardInteractive = { prompt -> onKeyboardInteractive(prompt) }
                 )
-                val channel = try {
-                    val ch = primary.openChannel("sftp") as ChannelSftp
-                    ch.connect(10_000)
-                    ch
-                } catch (t: Throwable) {
-                    chain.asReversed().forEach { runCatching { it.disconnect() } }
-                    throw t
+                var activeScpFallback = useScpFallback
+                val channel: ChannelSftp? = if (useScpFallback) {
+                    null
+                } else {
+                    try {
+                        val ch = primary.openChannel("sftp") as ChannelSftp
+                        ch.connect(10_000)
+                        ch
+                    } catch (t: Throwable) {
+                        val msgLower = (t.message ?: "").lowercase()
+                        val missingSubsystem = primary.isConnected && (
+                            "subsystem" in msgLower ||
+                                "sftp" in msgLower ||
+                                "channel is not opened" in msgLower ||
+                                "open failed" in msgLower
+                            )
+                        if (missingSubsystem) {
+                            // Automatic SCP fallback for OpenWrt / Dropbear / minimal servers without sftp-server
+                            activeScpFallback = true
+                            null
+                        } else {
+                            chain.asReversed().forEach { runCatching { it.disconnect() } }
+                            throw t
+                        }
+                    }
                 }
                 val sftp = SftpClientSession(chain, primary, channel)
                 if (_sftpTabs.value.none { it.id == tabId }) {
@@ -161,6 +185,7 @@ internal class SftpSessionDelegate(
                             files = items,
                             isLoading = false,
                             canUseSudo = canSudoResolved,
+                            isScpFallback = activeScpFallback,
                             errorMessage = null
                         ) else it
                     }
@@ -187,11 +212,16 @@ internal class SftpSessionDelegate(
         return tabId
     }
 
-    fun reconnectSftpTab(tabId: String, defaultThemeId: String) {
+    fun reconnectSftpTab(tabId: String, defaultThemeId: String, forceScpFallback: Boolean? = null) {
         val host = sftpHosts[tabId] ?: return
         val tab = _sftpTabs.value.firstOrNull { it.id == tabId }
         sftpSessions.remove(tabId)?.close()
-        openSftpSession(host, defaultThemeId, tab?.currentPath)
+        openSftpSession(
+            host = host,
+            defaultThemeId = defaultThemeId,
+            initialPath = tab?.currentPath,
+            useScpFallback = forceScpFallback ?: (tab?.isScpFallback == true)
+        )
     }
 
     fun navigateSftp(tabId: String, path: String, recordBackStack: Boolean = true) {
@@ -575,6 +605,16 @@ internal class SftpSessionDelegate(
         }
     }
 
+    suspend fun sftpReadFileChunk(
+        tabId: String,
+        remotePath: String,
+        offset: Long,
+        maxBytes: Int
+    ): Result<Pair<ByteArray, Long>> = withContext(Dispatchers.IO) {
+        val sftp = sftpSessions[tabId] ?: return@withContext Result.failure(IllegalStateException("SFTP disconnected"))
+        runCatching { sftp.readFileChunk(remotePath, offset, maxBytes) }
+    }
+
     suspend fun downloadRemoteFileToShareCache(tabId: String, item: SftpFileItem): Result<File> = withContext(Dispatchers.IO) {
         val sftp = sftpSessions[tabId] ?: return@withContext Result.failure(IllegalStateException("SFTP disconnected"))
         runCatching {
@@ -613,6 +653,45 @@ internal class SftpSessionDelegate(
                 speedBytesPerSec = computedSpeed ?: it.speedBytesPerSec
             )
         }
+    }
+
+    private fun syncTransferNotification() {
+        val active = _transfers.value.filter { it.state == TransferState.IN_PROGRESS }
+        if (active.isEmpty()) {
+            com.termiusx.service.SessionForegroundService.updateTransferProgressNotification(
+                context = appContext,
+                activeCount = 0,
+                title = "",
+                subtitle = "",
+                progressPercent = 0
+            )
+            return
+        }
+        val lead = active.first()
+        val totalBytes = active.sumOf { it.totalBytes.coerceAtLeast(1L) }
+        val doneBytes = active.sumOf { it.bytesTransferred.coerceAtLeast(0L) }
+        val pct = ((doneBytes * 100L) / totalBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
+        val totalSpeed = active.sumOf { it.speedBytesPerSec.coerceAtLeast(0L) }
+        val dirLabel = when (lead.direction) {
+            TransferDirection.UPLOAD -> "Uploading"
+            TransferDirection.DOWNLOAD -> "Downloading"
+            TransferDirection.COPY -> "Copying"
+        }
+        val title = if (active.size == 1) {
+            "$dirLabel ${lead.fileName}"
+        } else {
+            "$dirLabel ${active.size} files (${lead.fileName})"
+        }
+        val speedPart = if (totalSpeed > 0L) " • ${SftpArchiveHelper.formatSpeed(totalSpeed)}" else ""
+        val subtitle = "$pct%$speedPart • ${lead.hostLabel}"
+        com.termiusx.service.SessionForegroundService.updateTransferProgressNotification(
+            context = appContext,
+            activeCount = active.size,
+            title = title,
+            subtitle = subtitle,
+            progressPercent = pct,
+            indeterminate = lead.stage == TransferStage.CONNECTING && pct == 0
+        )
     }
 
     fun enqueueSftpUpload(tabId: String, uri: android.net.Uri, overrideFileName: String? = null) {
@@ -1137,5 +1216,6 @@ internal class SftpSessionDelegate(
 
     private fun updateTransfer(id: String, transform: (SftpTransferItem) -> SftpTransferItem) {
         _transfers.update { list -> list.map { if (it.id == id) transform(it) else it } }
+        syncTransferNotification()
     }
 }

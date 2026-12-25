@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,11 +13,15 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,10 +36,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
@@ -55,6 +61,7 @@ import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Vibration
@@ -102,19 +109,26 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.termiusx.BuildConfig
 import com.termiusx.R
+import com.termiusx.data.preferences.AppThemeMode
 import com.termiusx.data.preferences.HardwareKeyAction
 import com.termiusx.data.preferences.ShakeAction
 import com.termiusx.data.preferences.UserPreferences
+import com.termiusx.ssh.SshConnectionEngine
 import com.termiusx.ui.TermiVaultViewModel
 import com.termiusx.ui.components.ConfirmDestructiveDialog
 import com.termiusx.ui.components.ExpressiveIconMedallion
+import com.termiusx.ui.components.ExpressiveSegmentedPillGroup
 import com.termiusx.ui.components.SectionHeading
 import com.termiusx.ui.components.TerminalAppearanceSheet
 import com.termiusx.ui.components.expressiveGroupShape
 import com.termiusx.ui.theme.JetBrainsMonoFamily
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TerminalColorScheme
 import com.termiusx.ui.theme.TerminalFontOption
 import com.termiusx.ui.theme.TerminalThemes
+import com.termiusx.ui.theme.predictiveBack
+import com.termiusx.ui.theme.rememberPredictiveBackProgress
+import com.termiusx.ui.theme.rememberPressMorphRadius
 
 private enum class SettingsPage {
     MAIN,
@@ -177,9 +191,10 @@ fun SettingsScreen(
     var showAutoLockDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showTempScreenshotDialog by remember { mutableStateOf(false) }
+    var showLocalShellDialog by remember { mutableStateOf(false) }
     var appearanceSheetTab by remember { mutableStateOf<Int?>(null) }
 
-    BackHandler(enabled = currentPage != SettingsPage.MAIN) {
+    val backProgress = rememberPredictiveBackProgress(enabled = currentPage != SettingsPage.MAIN) {
         currentPage = if (currentPage == SettingsPage.CUSTOMIZE_KEYBOARD) {
             SettingsPage.KEYBOARD_GESTURES
         } else {
@@ -187,84 +202,182 @@ fun SettingsScreen(
         }
     }
 
-    AnimatedContent(
-        targetState = currentPage,
-        transitionSpec = {
-            if (targetState.ordinal > initialState.ordinal) {
-                (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
-            } else {
-                (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
+    val openBatterySettings: () -> Unit = {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    )
+                )
+            }.onFailure {
+                viewModel.postMessage("Open Android Settings → Battery → Unrestricted to keep sessions alive")
             }
-        },
-        label = "settings_page_transition",
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-    ) { page ->
-        when (page) {
-            SettingsPage.MAIN -> MainSettingsDirectory(
-                prefs = prefs,
-                appName = appName,
-                hostsCount = hosts.size,
-                keysCount = keychain.size,
-                snippetsCount = snippets.size,
-                activeSessionCount = activeSessionCount,
-                deviceSupportsBiometric = deviceSupportsBiometric,
-                batteryOptimizationIgnored = batteryOptimizationIgnored,
-                onDynamicColorChange = { viewModel.setDynamicColor(it) },
-                onOpenColorSchemes = { appearanceSheetTab = 0 },
-                onOpenTypography = { appearanceSheetTab = 1 },
-                onOpenKeyboardGestures = { currentPage = SettingsPage.KEYBOARD_GESTURES },
-                onCompressionChange = { viewModel.setDefaultCompression(it) },
-                onAutoReconnectChange = { viewModel.setAutoReconnectOnNetworkChange(it) },
-                onToggleBatteryBackground = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }.onFailure {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", context.packageName, null)
-                                )
+    ) {
+        val isDualPane = maxWidth >= 840.dp
+
+        if (isDualPane) {
+            val detailPage = if (currentPage == SettingsPage.MAIN) SettingsPage.KEYBOARD_GESTURES else currentPage
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .width(390.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    MainSettingsDirectory(
+                        prefs = prefs,
+                        appName = appName,
+                        hostsCount = hosts.size,
+                        keysCount = keychain.size,
+                        snippetsCount = snippets.size,
+                        activeSessionCount = activeSessionCount,
+                        deviceSupportsBiometric = deviceSupportsBiometric,
+                        batteryOptimizationIgnored = batteryOptimizationIgnored,
+                        onAppThemeModeChange = { viewModel.setAppThemeMode(it) },
+                        onAmoledBlackChange = { viewModel.setAmoledBlack(it) },
+                        onDynamicColorChange = { viewModel.setDynamicColor(it) },
+                        onOpenColorSchemes = { appearanceSheetTab = 0 },
+                        onOpenTypography = { appearanceSheetTab = 1 },
+                        onOpenKeyboardGestures = { currentPage = SettingsPage.KEYBOARD_GESTURES },
+                        onShowTerminalMetricsBarChange = { viewModel.setShowTerminalMetricsBar(it) },
+                        onOpenLocalShellConfig = { showLocalShellDialog = true },
+                        onCompressionChange = { viewModel.setDefaultCompression(it) },
+                        onAutoReconnectChange = { viewModel.setAutoReconnectOnNetworkChange(it) },
+                        onToggleBatteryBackground = openBatterySettings,
+                        onDisconnectAll = { viewModel.disconnectAllSessions() },
+                        onBiometricLockChange = { viewModel.setBiometricLock(it) },
+                        onOpenPinSetup = { showPinDialog = true },
+                        onOpenAutoLockPicker = { showAutoLockDialog = true },
+                        onLockNow = { viewModel.lockVaultNow() },
+                        onScreenPrivacyChange = { viewModel.setScreenPrivacy(it) },
+                        onOpenTempScreenshotAllow = { showTempScreenshotDialog = true },
+                        onOpenBackupRestore = { currentPage = SettingsPage.BACKUP_RESTORE },
+                        onRequestReset = { showResetConfirm = true },
+                        onOpenAbout = { currentPage = SettingsPage.ABOUT },
+                        onStatusMessage = { viewModel.postMessage(it) }
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    AnimatedContent(
+                        targetState = detailPage,
+                        transitionSpec = {
+                            fadeIn(TermiVaultMotion.effectsDefault()) togetherWith fadeOut(TermiVaultMotion.effectsFast())
+                        },
+                        label = "settings_detail_pane"
+                    ) { page ->
+                        when (page) {
+                            SettingsPage.KEYBOARD_GESTURES, SettingsPage.MAIN -> KeyboardGesturesSubScreen(
+                                prefs = prefs,
+                                viewModel = viewModel,
+                                onOpenCustomizeKeyboard = { currentPage = SettingsPage.CUSTOMIZE_KEYBOARD },
+                                onBack = { currentPage = SettingsPage.MAIN }
                             )
-                        }.onFailure {
-                            viewModel.postMessage("Open Android Settings → Battery → Unrestricted to keep sessions alive")
+                            SettingsPage.CUSTOMIZE_KEYBOARD -> CustomizeKeyboardScreen(
+                                prefs = prefs,
+                                viewModel = viewModel,
+                                onBack = { currentPage = SettingsPage.KEYBOARD_GESTURES }
+                            )
+                            SettingsPage.BACKUP_RESTORE -> BackupRestoreSubScreen(
+                                viewModel = viewModel,
+                                onBack = { currentPage = SettingsPage.MAIN }
+                            )
+                            SettingsPage.ABOUT -> AboutSubScreen(
+                                appName = appName,
+                                onBack = { currentPage = SettingsPage.MAIN },
+                                onStatusMessage = { viewModel.postMessage(it) }
+                            )
                         }
                     }
+                }
+            }
+        } else {
+            AnimatedContent(
+                targetState = currentPage,
+                transitionSpec = {
+                    if (targetState.ordinal > initialState.ordinal) {
+                        (slideInHorizontally(TermiVaultMotion.spatialDefault(standard = true)) { it / 4 } + fadeIn()) togetherWith
+                            (slideOutHorizontally { -it / 4 } + fadeOut())
+                    } else {
+                        (slideInHorizontally(TermiVaultMotion.spatialDefault(standard = true)) { -it / 4 } + fadeIn()) togetherWith
+                            (slideOutHorizontally { it / 4 } + fadeOut())
+                    }
                 },
-                onDisconnectAll = { viewModel.disconnectAllSessions() },
-                onBiometricLockChange = { viewModel.setBiometricLock(it) },
-                onOpenPinSetup = { showPinDialog = true },
-                onOpenAutoLockPicker = { showAutoLockDialog = true },
-                onLockNow = { viewModel.lockVaultNow() },
-                onScreenPrivacyChange = { viewModel.setScreenPrivacy(it) },
-                onOpenTempScreenshotAllow = { showTempScreenshotDialog = true },
-                onOpenBackupRestore = { currentPage = SettingsPage.BACKUP_RESTORE },
-                onRequestReset = { showResetConfirm = true },
-                onOpenAbout = { currentPage = SettingsPage.ABOUT },
-                onStatusMessage = { viewModel.postMessage(it) }
-            )
-            SettingsPage.KEYBOARD_GESTURES -> KeyboardGesturesSubScreen(
-                prefs = prefs,
-                viewModel = viewModel,
-                onOpenCustomizeKeyboard = { currentPage = SettingsPage.CUSTOMIZE_KEYBOARD },
-                onBack = { currentPage = SettingsPage.MAIN }
-            )
-            SettingsPage.CUSTOMIZE_KEYBOARD -> CustomizeKeyboardScreen(
-                prefs = prefs,
-                viewModel = viewModel,
-                onBack = { currentPage = SettingsPage.KEYBOARD_GESTURES }
-            )
-            SettingsPage.BACKUP_RESTORE -> BackupRestoreSubScreen(
-                viewModel = viewModel,
-                onBack = { currentPage = SettingsPage.MAIN }
-            )
-            SettingsPage.ABOUT -> AboutSubScreen(
-                appName = appName,
-                onBack = { currentPage = SettingsPage.MAIN },
-                onStatusMessage = { viewModel.postMessage(it) }
-            )
+                label = "settings_page_transition",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .predictiveBack(backProgress.value)
+            ) { page ->
+                when (page) {
+                    SettingsPage.MAIN -> MainSettingsDirectory(
+                        prefs = prefs,
+                        appName = appName,
+                        hostsCount = hosts.size,
+                        keysCount = keychain.size,
+                        snippetsCount = snippets.size,
+                        activeSessionCount = activeSessionCount,
+                        deviceSupportsBiometric = deviceSupportsBiometric,
+                        batteryOptimizationIgnored = batteryOptimizationIgnored,
+                        onAppThemeModeChange = { viewModel.setAppThemeMode(it) },
+                        onAmoledBlackChange = { viewModel.setAmoledBlack(it) },
+                        onDynamicColorChange = { viewModel.setDynamicColor(it) },
+                        onOpenColorSchemes = { appearanceSheetTab = 0 },
+                        onOpenTypography = { appearanceSheetTab = 1 },
+                        onOpenKeyboardGestures = { currentPage = SettingsPage.KEYBOARD_GESTURES },
+                        onShowTerminalMetricsBarChange = { viewModel.setShowTerminalMetricsBar(it) },
+                        onOpenLocalShellConfig = { showLocalShellDialog = true },
+                        onCompressionChange = { viewModel.setDefaultCompression(it) },
+                        onAutoReconnectChange = { viewModel.setAutoReconnectOnNetworkChange(it) },
+                        onToggleBatteryBackground = openBatterySettings,
+                        onDisconnectAll = { viewModel.disconnectAllSessions() },
+                        onBiometricLockChange = { viewModel.setBiometricLock(it) },
+                        onOpenPinSetup = { showPinDialog = true },
+                        onOpenAutoLockPicker = { showAutoLockDialog = true },
+                        onLockNow = { viewModel.lockVaultNow() },
+                        onScreenPrivacyChange = { viewModel.setScreenPrivacy(it) },
+                        onOpenTempScreenshotAllow = { showTempScreenshotDialog = true },
+                        onOpenBackupRestore = { currentPage = SettingsPage.BACKUP_RESTORE },
+                        onRequestReset = { showResetConfirm = true },
+                        onOpenAbout = { currentPage = SettingsPage.ABOUT },
+                        onStatusMessage = { viewModel.postMessage(it) }
+                    )
+                    SettingsPage.KEYBOARD_GESTURES -> KeyboardGesturesSubScreen(
+                        prefs = prefs,
+                        viewModel = viewModel,
+                        onOpenCustomizeKeyboard = { currentPage = SettingsPage.CUSTOMIZE_KEYBOARD },
+                        onBack = { currentPage = SettingsPage.MAIN }
+                    )
+                    SettingsPage.CUSTOMIZE_KEYBOARD -> CustomizeKeyboardScreen(
+                        prefs = prefs,
+                        viewModel = viewModel,
+                        onBack = { currentPage = SettingsPage.KEYBOARD_GESTURES }
+                    )
+                    SettingsPage.BACKUP_RESTORE -> BackupRestoreSubScreen(
+                        viewModel = viewModel,
+                        onBack = { currentPage = SettingsPage.MAIN }
+                    )
+                    SettingsPage.ABOUT -> AboutSubScreen(
+                        appName = appName,
+                        onBack = { currentPage = SettingsPage.MAIN },
+                        onStatusMessage = { viewModel.postMessage(it) }
+                    )
+                }
+            }
         }
     }
 
@@ -350,6 +463,19 @@ fun SettingsScreen(
         )
     }
 
+    if (showLocalShellDialog) {
+        LocalShellConfigDialog(
+            currentShellPath = prefs.localShellPath,
+            currentInitCmd = prefs.localShellInitCmd,
+            homeDirPath = "${context.filesDir.absolutePath}/local_home",
+            onSave = { shellPath, initCmd ->
+                viewModel.updateLocalShellConfig(shellPath, initCmd)
+                showLocalShellDialog = false
+            },
+            onDismiss = { showLocalShellDialog = false }
+        )
+    }
+
     if (showResetConfirm) {
         ConfirmDestructiveDialog(
             title = "Reset Settings?",
@@ -371,10 +497,14 @@ private fun MainSettingsDirectory(
     activeSessionCount: Int,
     deviceSupportsBiometric: Boolean,
     batteryOptimizationIgnored: Boolean,
+    onAppThemeModeChange: (AppThemeMode) -> Unit,
+    onAmoledBlackChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onOpenColorSchemes: () -> Unit,
     onOpenTypography: () -> Unit,
     onOpenKeyboardGestures: () -> Unit,
+    onShowTerminalMetricsBarChange: (Boolean) -> Unit,
+    onOpenLocalShellConfig: () -> Unit,
     onCompressionChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
     onToggleBatteryBackground: () -> Unit,
@@ -397,6 +527,11 @@ private fun MainSettingsDirectory(
     }
     val hasPin = prefs.appPinHash.isNotBlank()
     val lockActive = (prefs.biometricLockEnabled && deviceSupportsBiometric) || hasPin
+    val isEffectiveDark = when (prefs.appThemeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
     val backupSummary = remember(hostsCount, keysCount, snippetsCount) {
         val parts = buildList {
             if (hostsCount > 0) add("$hostsCount ${if (hostsCount == 1) "server" else "servers"}")
@@ -437,29 +572,99 @@ private fun MainSettingsDirectory(
 
             Spacer(Modifier.height(20.dp))
 
-            // 1. APPEARANCE (Dynamic Color on Android 12+)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                SectionHeading("Appearance", modifier = Modifier.padding(bottom = 8.dp))
-                SettingsToggleRow(
-                    index = 0,
-                    count = 1,
-                    icon = Icons.Filled.ColorLens,
-                    iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    title = "Match Wallpaper Colors",
-                    subtitle = "Tint app accents automatically from your wallpaper",
-                    checked = prefs.dynamicColorEnabled,
-                    onCheckedChange = onDynamicColorChange
-                )
-                Spacer(Modifier.height(22.dp))
+            // 1. APPEARANCE (Light / Dark / System + OLED True Black + Android 12+ Dynamic Color)
+            SectionHeading("Appearance", modifier = Modifier.padding(bottom = 8.dp))
+            val showAmoled = isEffectiveDark
+            val showDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val appearanceRows = 1 + (if (showAmoled) 1 else 0) + (if (showDynamic) 1 else 0)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = expressiveGroupShape(0, appearanceRows),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            ExpressiveIconMedallion(
+                                icon = if (isEffectiveDark) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                shape = CircleShape
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "App Theme",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = when (prefs.appThemeMode) {
+                                        AppThemeMode.DARK -> "Midnight Navy dark interface"
+                                        AppThemeMode.LIGHT -> "Crisp daylight light interface"
+                                        AppThemeMode.SYSTEM -> "Follows Android system theme"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        ExpressiveSegmentedPillGroup(
+                            options = AppThemeMode.entries,
+                            selected = prefs.appThemeMode,
+                            labelOf = { it.label },
+                            onSelect = onAppThemeModeChange
+                        )
+                    }
+                }
+                var rowIdx = 1
+                if (showAmoled) {
+                    SettingsToggleRow(
+                        index = rowIdx++,
+                        count = appearanceRows,
+                        icon = Icons.Filled.Contrast,
+                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        title = "True Black (OLED)",
+                        subtitle = "Pure #000000 canvas for OLED displays",
+                        checked = prefs.amoledBlackEnabled,
+                        onCheckedChange = onAmoledBlackChange,
+                        testTag = "toggle_amoled_black"
+                    )
+                }
+                if (showDynamic) {
+                    SettingsToggleRow(
+                        index = rowIdx,
+                        count = appearanceRows,
+                        icon = Icons.Filled.ColorLens,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "Match Wallpaper Colors",
+                        subtitle = "Tint app accents automatically from your wallpaper",
+                        checked = prefs.dynamicColorEnabled,
+                        onCheckedChange = onDynamicColorChange,
+                        testTag = "toggle_dynamic_color"
+                    )
+                }
             }
+            Spacer(Modifier.height(22.dp))
 
             // 2. TERMINAL
             SectionHeading("Terminal", modifier = Modifier.padding(bottom = 8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 SettingsNavigationRow(
                     index = 0,
-                    count = 3,
+                    count = 5,
                     leadingContent = { MiniSchemeSwatch(scheme = activeScheme) },
                     title = "Terminal Theme",
                     subtitle = "${activeScheme.name} · ${TerminalThemes.allThemes.size} styles",
@@ -468,7 +673,7 @@ private fun MainSettingsDirectory(
                 )
                 SettingsNavigationRow(
                     index = 1,
-                    count = 3,
+                    count = 5,
                     leadingContent = {
                         ExpressiveIconMedallion(
                             icon = Icons.Filled.FormatSize,
@@ -486,7 +691,7 @@ private fun MainSettingsDirectory(
                 )
                 SettingsNavigationRow(
                     index = 2,
-                    count = 3,
+                    count = 5,
                     leadingContent = {
                         ExpressiveIconMedallion(
                             icon = Icons.Filled.Keyboard,
@@ -501,6 +706,40 @@ private fun MainSettingsDirectory(
                     subtitle = "Shortcut bar, gestures, alerts & history",
                     onClick = onOpenKeyboardGestures,
                     testTag = "btn_keyboard_gestures"
+                )
+                SettingsToggleRow(
+                    index = 3,
+                    count = 5,
+                    icon = Icons.Filled.Speed,
+                    iconBg = MaterialTheme.colorScheme.primaryContainer,
+                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    title = "Terminal Live Metrics Bar",
+                    subtitle = "Show live CPU · RAM · NET · DSK strip inside SSH sessions",
+                    checked = prefs.showTerminalMetricsBar,
+                    onCheckedChange = onShowTerminalMetricsBarChange,
+                    testTag = "toggle_terminal_metrics_bar"
+                )
+                SettingsNavigationRow(
+                    index = 4,
+                    count = 5,
+                    leadingContent = {
+                        ExpressiveIconMedallion(
+                            icon = Icons.Filled.Terminal,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            size = 40.dp,
+                            iconSize = 20.dp,
+                            shape = CircleShape
+                        )
+                    },
+                    title = "Local Shell Workspace",
+                    subtitle = buildString {
+                        append(prefs.localShellPath.ifBlank { "Auto-detect shell" })
+                        if (prefs.localShellInitCmd.isNotBlank()) append(" · Init script active")
+                        else append(" · Persistent HOME & ~/bin")
+                    },
+                    onClick = onOpenLocalShellConfig,
+                    testTag = "btn_local_shell_config"
                 )
             }
 
@@ -1281,10 +1520,17 @@ private fun SettingsNavigationRow(
     onClick: () -> Unit,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val outerRadius = rememberPressMorphRadius(
+        interactionSource = interactionSource,
+        restRadius = 24.dp,
+        pressedRadius = 12.dp
+    )
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = expressiveGroupShape(index, count),
+        shape = expressiveGroupShape(index, count, outerRadius = outerRadius),
         modifier = Modifier
             .fillMaxWidth()
             .let { mod -> if (testTag != null) mod.testTag(testTag) else mod }
@@ -1328,7 +1574,7 @@ private fun SettingsNavigationRow(
                 }
             }
             Icon(
-                imageVector = Icons.Filled.ChevronRight,
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
@@ -1351,11 +1597,18 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val outerRadius = rememberPressMorphRadius(
+        interactionSource = interactionSource,
+        restRadius = 24.dp,
+        pressedRadius = 12.dp
+    )
     Surface(
         onClick = { if (enabled) onCheckedChange(!checked) },
+        interactionSource = interactionSource,
         enabled = enabled,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = expressiveGroupShape(index, count),
+        shape = expressiveGroupShape(index, count, outerRadius = outerRadius),
         modifier = Modifier.let { mod -> if (testTag != null) mod.testTag(testTag) else mod }
     ) {
         Row(
@@ -1418,3 +1671,143 @@ private fun AutoLockTimeoutDialog(
         onDismiss = onDismiss
     )
 }
+
+@Composable
+private fun LocalShellConfigDialog(
+    currentShellPath: String,
+    currentInitCmd: String,
+    homeDirPath: String,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val detectedShells = remember { SshConnectionEngine.detectAvailableLocalShells() }
+    val shellOptions = remember(detectedShells, currentShellPath) {
+        buildList<Pair<String, String>> {
+            add("" to "Auto-detect (Recommended)")
+            detectedShells.forEach { (displayName, path) ->
+                add(path to "$displayName ($path)")
+            }
+            if (currentShellPath.isNotBlank() && detectedShells.none { it.second == currentShellPath }) {
+                add(currentShellPath to "$currentShellPath (Custom)")
+            }
+        }
+    }
+    var selectedShell by remember(currentShellPath) { mutableStateOf(currentShellPath) }
+    var initCmd by remember(currentInitCmd) { mutableStateOf(currentInitCmd) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Local Shell Workspace",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Launch an on-device shell from Vaults with a persistent HOME directory and ~/bin on PATH.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Persistent HOME",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = homeDirPath,
+                            fontFamily = JetBrainsMonoFamily,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Shell Binary",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    shellOptions.forEach { (value, label) ->
+                        Surface(
+                            onClick = { selectedShell = value },
+                            color = if (selectedShell == value) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                Color.Transparent
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RadioButton(
+                                    selected = selectedShell == value,
+                                    onClick = { selectedShell = value }
+                                )
+                                Text(
+                                    text = label,
+                                    fontFamily = if (value.isNotBlank()) JetBrainsMonoFamily else null,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = initCmd,
+                    onValueChange = { initCmd = it },
+                    label = { Text("Startup Init Command (Optional)") },
+                    placeholder = { Text("e.g. alias ll='ls -la'") },
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_local_shell_init_cmd")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(selectedShell.trim(), initCmd.trim()) },
+                shape = CircleShape,
+                modifier = Modifier.testTag("btn_save_local_shell_config")
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+

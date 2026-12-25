@@ -61,8 +61,16 @@ enum class HostSortMode(val label: String) {
     PROTOCOL("Protocol")
 }
 
+enum class AppThemeMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System")
+}
+
 data class UserPreferences(
     val hasCompletedOnboarding: Boolean = false,
+    val appThemeMode: AppThemeMode = AppThemeMode.DARK,
+    val amoledBlackEnabled: Boolean = false,
     val dynamicColorEnabled: Boolean = false,
     val defaultThemeId: String = "termius_dark",
     val terminalFontId: String = TerminalFontOption.JETBRAINS_MONO.id,
@@ -100,12 +108,18 @@ data class UserPreferences(
     val legacyBackspace: Boolean = false,
     val sftpShowFoldersFirst: Boolean = true,
     val sftpOpenLastPath: Boolean = true,
+    val showTerminalMetricsBar: Boolean = true,
+    val scpHostIds: Set<Long> = emptySet(),
+    val localShellPath: String = "",
+    val localShellInitCmd: String = "",
     val wolConfigs: Map<Long, WolHostConfig> = emptyMap()
 )
 
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val ONBOARDING_DONE = booleanPreferencesKey("has_completed_onboarding")
+        val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val AMOLED_BLACK = booleanPreferencesKey("amoled_black_enabled")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color_enabled")
         val DEFAULT_THEME = stringPreferencesKey("default_theme_id")
         val TERMINAL_FONT_ID = stringPreferencesKey("terminal_font_id")
@@ -143,12 +157,20 @@ class UserPreferencesRepository(private val context: Context) {
         val LEGACY_BACKSPACE = booleanPreferencesKey("legacy_backspace")
         val SFTP_FOLDERS_FIRST = booleanPreferencesKey("sftp_folders_first")
         val SFTP_OPEN_LAST_PATH = booleanPreferencesKey("sftp_open_last_path")
+        val SHOW_TERMINAL_METRICS_BAR = booleanPreferencesKey("show_terminal_metrics_bar")
+        val SCP_HOST_IDS = stringPreferencesKey("scp_host_ids_v1")
+        val LOCAL_SHELL_PATH = stringPreferencesKey("local_shell_path")
+        val LOCAL_SHELL_INIT_CMD = stringPreferencesKey("local_shell_init_cmd")
         val WOL_CONFIGS = stringPreferencesKey("wol_configs_v1")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         UserPreferences(
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
+            appThemeMode = prefs[Keys.APP_THEME_MODE]?.let {
+                runCatching { AppThemeMode.valueOf(it) }.getOrNull()
+            } ?: AppThemeMode.DARK,
+            amoledBlackEnabled = prefs[Keys.AMOLED_BLACK] ?: false,
             dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR] ?: false,
             defaultThemeId = prefs[Keys.DEFAULT_THEME] ?: "termius_dark",
             terminalFontId = prefs[Keys.TERMINAL_FONT_ID] ?: TerminalFontOption.JETBRAINS_MONO.id,
@@ -196,11 +218,21 @@ class UserPreferencesRepository(private val context: Context) {
             legacyBackspace = prefs[Keys.LEGACY_BACKSPACE] ?: false,
             sftpShowFoldersFirst = prefs[Keys.SFTP_FOLDERS_FIRST] ?: true,
             sftpOpenLastPath = prefs[Keys.SFTP_OPEN_LAST_PATH] ?: true,
+            showTerminalMetricsBar = prefs[Keys.SHOW_TERMINAL_METRICS_BAR] ?: true,
+            scpHostIds = prefs[Keys.SCP_HOST_IDS]
+                .orEmpty()
+                .split(',')
+                .mapNotNull { it.trim().toLongOrNull() }
+                .toSet(),
+            localShellPath = prefs[Keys.LOCAL_SHELL_PATH] ?: "",
+            localShellInitCmd = prefs[Keys.LOCAL_SHELL_INIT_CMD] ?: "",
             wolConfigs = ServerOpsParsers.decodeWolConfigs(prefs[Keys.WOL_CONFIGS].orEmpty())
         )
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) = context.dataStore.edit { it[Keys.ONBOARDING_DONE] = completed }
+    suspend fun updateAppThemeMode(mode: AppThemeMode) = context.dataStore.edit { it[Keys.APP_THEME_MODE] = mode.name }
+    suspend fun updateAmoledBlack(enabled: Boolean) = context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
     suspend fun updateDynamicColor(enabled: Boolean) = context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
     suspend fun updateTheme(themeId: String) = context.dataStore.edit { it[Keys.DEFAULT_THEME] = themeId }
     suspend fun updateTerminalFont(fontId: String) = context.dataStore.edit { it[Keys.TERMINAL_FONT_ID] = fontId }
@@ -245,6 +277,20 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun updateLegacyBackspace(enabled: Boolean) = context.dataStore.edit { it[Keys.LEGACY_BACKSPACE] = enabled }
     suspend fun updateSftpShowFoldersFirst(enabled: Boolean) = context.dataStore.edit { it[Keys.SFTP_FOLDERS_FIRST] = enabled }
     suspend fun updateSftpOpenLastPath(enabled: Boolean) = context.dataStore.edit { it[Keys.SFTP_OPEN_LAST_PATH] = enabled }
+    suspend fun updateShowTerminalMetricsBar(enabled: Boolean) = context.dataStore.edit { it[Keys.SHOW_TERMINAL_METRICS_BAR] = enabled }
+    suspend fun setHostScpTransport(hostId: Long, useScp: Boolean) = context.dataStore.edit { prefs ->
+        val current = prefs[Keys.SCP_HOST_IDS]
+            .orEmpty()
+            .split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toMutableSet()
+        if (useScp) current.add(hostId) else current.remove(hostId)
+        prefs[Keys.SCP_HOST_IDS] = current.sorted().joinToString(",")
+    }
+    suspend fun updateLocalShellConfig(shellPath: String, initCmd: String) = context.dataStore.edit {
+        it[Keys.LOCAL_SHELL_PATH] = shellPath.trim()
+        it[Keys.LOCAL_SHELL_INIT_CMD] = initCmd.trim()
+    }
     suspend fun saveWolConfig(hostId: Long, config: WolHostConfig?) = context.dataStore.edit { prefs ->
         val current = ServerOpsParsers.decodeWolConfigs(prefs[Keys.WOL_CONFIGS].orEmpty()).toMutableMap()
         if (config == null || config.macAddress.isBlank()) {

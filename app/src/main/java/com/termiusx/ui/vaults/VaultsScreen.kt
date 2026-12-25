@@ -75,6 +75,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -155,6 +156,7 @@ import com.termiusx.ui.components.expressiveCookieShape
 import com.termiusx.ui.components.expressiveGroupShape
 import com.termiusx.ui.theme.HostIconStyle
 import com.termiusx.ui.theme.JetBrainsMonoFamily
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TermiVaultThemeExtras
 import com.termiusx.ui.theme.rememberReducedMotion
 
@@ -207,6 +209,7 @@ fun VaultsScreen(
     var selectedBulkHostIds by remember { mutableStateOf(setOf<Long>()) }
     var showBulkMoveDialog by remember { mutableStateOf(false) }
     var confirmBulkDelete by remember { mutableStateOf(false) }
+    var showLanDiscovery by remember { mutableStateOf(false) }
     var pendingAutoOpenTabId by remember { mutableStateOf<String?>(null) }
 
     // Returning known hosts animate their squircle icon ring on Vaults first,
@@ -443,6 +446,23 @@ fun VaultsScreen(
                                 shape = RoundedCornerShape(18.dp),
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("Scan LAN for SSH") },
+                                    leadingIcon = { Icon(Icons.Filled.Radar, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showLanDiscovery = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Local Shell") },
+                                    leadingIcon = { Icon(Icons.Filled.Terminal, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.openLocalShell()
+                                        onOpenTerminalWorkspace()
+                                    }
+                                )
                                 if (hosts.isNotEmpty()) {
                                     DropdownMenuItem(
                                         text = { Text("Select Multiple Hosts") },
@@ -649,42 +669,22 @@ fun VaultsScreen(
                         onToggleGroup = { viewModel.toggleGroupExpanded(it) },
                         onEditGroup = { editingGroup = it },
                         onConnectHost = { host ->
-                            val proto = runCatching { ConnectionProtocol.valueOf(host.protocol) }
-                                .getOrDefault(ConnectionProtocol.SSH)
-                            val existingForHost = activeTerminalTabs.filter { it.hostId == host.id }
-                            val alreadyConnectingOrLive = existingForHost.any {
-                                it.status == SessionStatus.CONNECTED ||
-                                    it.status == SessionStatus.CONNECTING ||
-                                    it.status == SessionStatus.RECONNECTING
+                            pendingAutoOpenTabId = null
+                            val existingErrorTab = activeTerminalTabs.firstOrNull {
+                                it.hostId == host.id && it.status == SessionStatus.ERROR
                             }
-                            val existingErrorTab = existingForHost.firstOrNull { it.status == SessionStatus.ERROR }
-                            val isFirstTimeHost = host.lastConnectedAt == null
-                            if (proto == ConnectionProtocol.LOCAL || isFirstTimeHost || alreadyConnectingOrLive) {
-                                pendingAutoOpenTabId = null
-                                viewModel.connectHost(host, forceNewTab = false)
-                                onOpenTerminalWorkspace()
-                            } else if (existingErrorTab != null) {
+                            if (existingErrorTab != null) {
                                 viewModel.sessionManager.selectTerminalTab(existingErrorTab.id)
                                 viewModel.sessionManager.reconnectTerminalTab(existingErrorTab.id, prefs.defaultThemeId)
-                                pendingAutoOpenTabId = existingErrorTab.id
                             } else {
-                                // Known returning host: animate the squircle ring right on the Hosts card,
-                                // then auto-open Terminal as soon as SSH connects (or errors).
-                                val tabId = viewModel.connectHost(host, forceNewTab = false)
-                                pendingAutoOpenTabId = tabId
+                                viewModel.connectHost(host, forceNewTab = false)
                             }
+                            onOpenTerminalWorkspace()
                         },
                         onConnectNewTab = { host ->
-                            val proto = runCatching { ConnectionProtocol.valueOf(host.protocol) }
-                                .getOrDefault(ConnectionProtocol.SSH)
-                            if (proto == ConnectionProtocol.LOCAL || host.lastConnectedAt == null) {
-                                pendingAutoOpenTabId = null
-                                viewModel.connectHost(host, forceNewTab = true)
-                                onOpenTerminalWorkspace()
-                            } else {
-                                val tabId = viewModel.connectHost(host, forceNewTab = true)
-                                pendingAutoOpenTabId = tabId
-                            }
+                            pendingAutoOpenTabId = null
+                            viewModel.connectHost(host, forceNewTab = true)
+                            onOpenTerminalWorkspace()
                         },
                         onSelectActiveTab = { tabId ->
                             viewModel.sessionManager.selectTerminalTab(tabId)
@@ -750,6 +750,15 @@ fun VaultsScreen(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        FabMenuPill(
+                            icon = Icons.Filled.Radar,
+                            label = "Scan LAN",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        ) {
+                            fabMenuExpanded = false
+                            showLanDiscovery = true
+                        }
                         FabMenuPill(
                             icon = Icons.Filled.Bolt,
                             label = "Quick Connect",
@@ -849,11 +858,29 @@ fun VaultsScreen(
         )
     }
 
+    if (showLanDiscovery) {
+        LanDiscoverySheet(
+            existingHosts = hosts,
+            onAddDiscoveredHost = { discovered ->
+                showLanDiscovery = false
+                editingHost = HostEntity(
+                    label = discovered.hostname?.takeIf { it.isNotBlank() } ?: discovered.ip,
+                    address = discovered.ip,
+                    port = discovered.port,
+                    username = "root",
+                    osIcon = discovered.osHint,
+                    tags = "lan"
+                )
+            },
+            onDismiss = { showLanDiscovery = false }
+        )
+    }
+
     if (showBulkMoveDialog) {
         AlertDialog(
             onDismissRequest = { showBulkMoveDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             title = { Text("Move ${selectedBulkHostIds.size} Hosts", style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -956,7 +983,7 @@ private fun FabMenuPill(
         color = containerColor,
         contentColor = contentColor,
         shape = CircleShape,
-        shadowElevation = 4.dp,
+        shadowElevation = 3.dp,
         modifier = Modifier.height(50.dp)
     ) {
         Row(
@@ -1144,7 +1171,13 @@ private fun HostsSection(
                                     }
                                 } else {
                                     itemsIndexed(children, key = { _, h -> "grp_${group.id}_host_${h.id}" }) { idx, host ->
-                                        Box(modifier = Modifier.padding(top = 3.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    placementSpec = TermiVaultMotion.spatialDefault(standard = true)
+                                                )
+                                                .padding(top = 3.dp)
+                                        ) {
                                             HostSegmentedRow(
                                                 host = host,
                                                 parentGroup = group,
@@ -1276,7 +1309,13 @@ private fun HostsSection(
                     }
                 } else {
                     itemsIndexed(ungroupedHosts, key = { _, h -> "host_${h.id}" }) { idx, host ->
-                        Box(modifier = Modifier.padding(top = if (idx == 0) 0.dp else 3.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .animateItem(
+                                    placementSpec = TermiVaultMotion.spatialDefault(standard = true)
+                                )
+                                .padding(top = if (idx == 0) 0.dp else 3.dp)
+                        ) {
                             HostSegmentedRow(
                                 host = host,
                                 parentGroup = groupMap[host.groupId],

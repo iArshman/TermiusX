@@ -31,7 +31,8 @@ class TerminalEmulator(
     private val onCwdChange: (String) -> Unit = {},
     private val onTranscriptLine: (String) -> Unit = {},
     private val onDeviceResponse: (ByteArray) -> Unit = {},
-    private val onClipboardCopy: (String) -> Unit = {}
+    private val onClipboardCopy: (String) -> Unit = {},
+    private val onProgressChange: (state: Int, percent: Int) -> Unit = { _, _ -> }
 ) {
     private var cols = initialCols.coerceIn(20, 240)
     private var rows = initialRows.coerceIn(8, 120)
@@ -1237,6 +1238,16 @@ class TerminalEmulator(
                     val url = payload.substring(secondSep + 1).trim()
                     val safeUrl = url.takeIf { isSafeHyperlinkUrl(it) }
                     currentStyle = currentStyle.copy(hyperlink = safeUrl)
+                }
+            }
+            9 -> {
+                // OSC 9 ; 4 ; state [; progress] — ConEmu / Ghostty / ServerBox progress indicator
+                // state: 0=hidden, 1=normal, 2=error, 3=indeterminate, 4=paused
+                val parts = payload.split(';')
+                if (parts.size >= 2 && parts[0] == "4") {
+                    val st = parts[1].trim().toIntOrNull()?.coerceIn(0, 4) ?: 0
+                    val pct = parts.getOrNull(2)?.trim()?.toIntOrNull()?.coerceIn(0, 100) ?: 0
+                    onProgressChange(st, pct)
                 }
             }
             10 -> {

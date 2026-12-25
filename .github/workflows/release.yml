@@ -35,16 +35,39 @@ jobs:
       - name: Prepare release signing keystore
         id: keystore
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.KEY_ALIAS }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
           KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
         run: |
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_STORE_PASSWORD" ] && [ -n "$KEYSTORE_KEY_PASSWORD" ]; then
+          KS_B64="${KEYSTORE_BASE64:-$ANDROID_KEYSTORE_BASE64}"
+          STORE_PASS="${KEYSTORE_PASSWORD:-$KEYSTORE_STORE_PASSWORD}"
+          KEY_PASS="${KEY_PASSWORD_SECRET:-$KEYSTORE_KEY_PASSWORD}"
+          if [ -n "$KS_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_PASS" ]; then
             echo "Using repository signing keystore secret"
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-            STORE_PASS="$KEYSTORE_STORE_PASSWORD"
-            KEY_PASS="$KEYSTORE_KEY_PASSWORD"
+            printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+            ACTUAL_ALIAS=""
+            if [ -n "$KEY_ALIAS_SECRET" ] && keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" -alias "$KEY_ALIAS_SECRET" >/dev/null 2>&1; then
+              ACTUAL_ALIAS="$KEY_ALIAS_SECRET"
+            else
+              ACTUAL_ALIAS="$(keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASS" | awk -F',' '/PrivateKeyEntry/{print $1; exit}')"
+            fi
+            if [ -z "$ACTUAL_ALIAS" ]; then
+              echo "ERROR: Could not locate a PrivateKeyEntry in the release keystore." >&2
+              exit 1
+            fi
+            if [ "$ACTUAL_ALIAS" != "upload" ]; then
+              echo "Aligning keystore entry alias for Gradle release signing"
+              keytool -changealias \
+                -keystore "$KEYSTORE_FILE" \
+                -storepass "$STORE_PASS" \
+                -alias "$ACTUAL_ALIAS" \
+                -destalias upload
+            fi
           else
             echo "Repository signing secrets not set — generating ephemeral CI upload keystore"
             EPHEMERAL_PASS="$(openssl rand -hex 16)"
@@ -71,11 +94,15 @@ jobs:
       - name: Build signed release APK
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare release APK
+      - name: Prepare & verify release APK
         run: |
           mkdir -p release-artifacts
           cp app/build/outputs/apk/release/app-release.apk release-artifacts/TermiusX-release.apk
           ls -lh release-artifacts/TermiusX-release.apk
+          APKSIGNER="$(ls -1 "${ANDROID_HOME}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs release-artifacts/TermiusX-release.apk
+          fi
 
       - name: Remove temporary keystore
         if: always()

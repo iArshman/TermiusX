@@ -84,6 +84,7 @@ import com.termiusx.ui.TermiVaultViewModel
 import com.termiusx.ui.components.EmptyOrFilteredState
 import com.termiusx.ui.components.formatByteCount
 import com.termiusx.ui.theme.JetBrainsMonoFamily
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TermiVaultThemeExtras
 import kotlinx.coroutines.launch
 
@@ -294,8 +295,6 @@ fun ServerMonitorScreen(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
         if (sshHosts.isEmpty()) {
             EmptyOrFilteredState(
                 icon = Icons.Filled.MonitorHeart,
@@ -335,24 +334,30 @@ fun ServerMonitorScreen(
 
                     items(hostStates, key = { it.host.id }) { state ->
                         val wolCfg = prefs.wolConfigs[state.host.id]
-                        MonitorHostCard(
-                            state = state,
-                            wolConfig = wolCfg,
-                            onWake = if (wolCfg?.isConfigured == true) {
-                                {
-                                    scope.launch {
-                                        val res = WakeOnLanSender.send(wolCfg)
-                                        snackbarHostState.showSnackbar(
-                                            res.getOrElse { it.message ?: "Failed to send Wake-on-LAN packet" }
-                                        )
+                        Box(
+                            modifier = Modifier.animateItem(
+                                placementSpec = TermiVaultMotion.spatialDefault(standard = true)
+                            )
+                        ) {
+                            MonitorHostCard(
+                                state = state,
+                                wolConfig = wolCfg,
+                                onWake = if (wolCfg?.isConfigured == true) {
+                                    {
+                                        scope.launch {
+                                            val res = WakeOnLanSender.send(wolCfg)
+                                            snackbarHostState.showSnackbar(
+                                                res.getOrElse { it.message ?: "Failed to send Wake-on-LAN packet" }
+                                            )
+                                        }
                                     }
-                                }
-                            } else null,
-                            onClick = { onOpenHostDetail(state.host) },
-                            onRetry = { monitor.refreshHost(state.host) },
-                            onOpenSsh = { onOpenSsh(state.host) },
-                            onOpenSftp = { onOpenSftp(state.host) }
-                        )
+                                } else null,
+                                onClick = { onOpenHostDetail(state.host) },
+                                onRetry = { monitor.refreshHost(state.host) },
+                                onOpenSsh = { onOpenSsh(state.host) },
+                                onOpenSftp = { onOpenSftp(state.host) }
+                            )
+                        }
                     }
 
                     item(
@@ -723,7 +728,7 @@ private fun MonitorHostCard(
                                     }
                                 }
                                 Text(
-                                    text = "load ${String.format(java.util.Locale.US, "%.2f", snap.load1)}",
+                                    text = "load ${String.format(java.util.Locale.getDefault(), "%.2f", snap.load1)}",
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

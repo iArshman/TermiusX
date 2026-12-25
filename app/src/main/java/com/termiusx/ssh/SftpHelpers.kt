@@ -320,12 +320,63 @@ class LocalWorkspaceManager(private val appContext: Context) {
 
     suspend fun deleteAll(files: List<File>) = withContext(Dispatchers.IO) {
         files.forEach { f ->
-            if (f.isDirectory) {
-                if (!f.deleteRecursively()) error("Failed to delete folder '${f.name}'")
-            } else {
-                if (f.exists() && !f.delete()) error("Failed to delete file '${f.name}'")
+            if (!deleteTreeNoFollow(f)) {
+                error("Failed to delete '${f.name}'")
             }
         }
+    }
+
+    internal fun deleteTreeNoFollow(target: File): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return runCatching {
+                val rootPath = target.toPath()
+                if (!java.nio.file.Files.exists(rootPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    return@runCatching true
+                }
+                if (java.nio.file.Files.isSymbolicLink(rootPath)) {
+                    return@runCatching java.nio.file.Files.deleteIfExists(rootPath)
+                }
+                java.nio.file.Files.walkFileTree(
+                    rootPath,
+                    object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                        override fun visitFile(
+                            file: java.nio.file.Path,
+                            attrs: java.nio.file.attribute.BasicFileAttributes
+                        ): java.nio.file.FileVisitResult {
+                            java.nio.file.Files.deleteIfExists(file)
+                            return java.nio.file.FileVisitResult.CONTINUE
+                        }
+
+                        override fun postVisitDirectory(
+                            dir: java.nio.file.Path,
+                            exc: java.io.IOException?
+                        ): java.nio.file.FileVisitResult {
+                            if (exc != null) throw exc
+                            java.nio.file.Files.deleteIfExists(dir)
+                            return java.nio.file.FileVisitResult.CONTINUE
+                        }
+                    }
+                )
+                true
+            }.getOrDefault(false)
+        }
+        // API 24-25 fallback: check symlink via canonical vs absolute parent before descending
+        if (!target.exists() && !isSymlinkLegacy(target)) return true
+        if (isSymlinkLegacy(target)) return target.delete()
+        if (target.isDirectory) {
+            target.listFiles()?.forEach { child ->
+                if (!deleteTreeNoFollow(child)) return false
+            }
+        }
+        return target.delete()
+    }
+
+    private fun isSymlinkLegacy(file: File): Boolean {
+        val parent = file.parentFile ?: return false
+        val canonParent = runCatching { parent.canonicalFile }.getOrNull() ?: return false
+        val expected = File(canonParent, file.name)
+        val actual = runCatching { expected.canonicalFile }.getOrNull() ?: return false
+        return actual != expected.absoluteFile
     }
 
     suspend fun readTextFile(file: File, maxBytes: Int = 1024 * 1024): String = withContext(Dispatchers.IO) {

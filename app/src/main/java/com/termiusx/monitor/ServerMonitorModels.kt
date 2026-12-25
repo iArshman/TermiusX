@@ -90,6 +90,14 @@ data class TempSensor(
 )
 
 @Immutable
+data class TcpConnStats(
+    val established: Int = 0,
+    val timeWait: Int = 0,
+    val listen: Int = 0,
+    val total: Int = 0
+)
+
+@Immutable
 data class ServerSnapshot(
     val hostname: String = "",
     val osName: String = "",
@@ -107,6 +115,8 @@ data class ServerSnapshot(
     val totalRxBytesPerSec: Long = 0L,
     val totalTxBytesPerSec: Long = 0L,
     val temps: List<TempSensor> = emptyList(),
+    val tcpConnections: TcpConnStats = TcpConnStats(),
+    val cpuFreqMhz: Float? = null,
     val cpuHistory: List<Float> = emptyList(),
     val netRxHistory: List<Float> = emptyList(),
     val netTxHistory: List<Float> = emptyList(),

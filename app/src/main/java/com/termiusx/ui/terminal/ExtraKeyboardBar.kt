@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.termiusx.terminal.ArrowDirection
 import com.termiusx.ui.theme.JetBrainsMonoFamily
+import com.termiusx.ui.theme.TermiVaultThemeExtras
 import com.termiusx.ui.theme.TerminalColorScheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -169,7 +170,11 @@ fun ExtraKeyboardBar(
     val accentKeyColor = colorScheme.cursor
     val secondaryKeyColor = colorScheme.foreground.copy(alpha = 0.90f)
     val latchedBg = colorScheme.cursor.copy(alpha = 0.24f)
-    val lockedFg = if (colorScheme.cursor.luminance() > 0.5f) Color(0xFF0A0F14) else Color.White
+    val lockedFg = if (colorScheme.cursor.luminance() > 0.5f) {
+        TermiVaultThemeExtras.inkOnLightAccent
+    } else {
+        TermiVaultThemeExtras.inkOnDarkAccent
+    }
     val groupSepColor = colorScheme.foreground.copy(alpha = 0.14f)
 
     val enabledGroups = remember(keyboardGroupsOrder) {

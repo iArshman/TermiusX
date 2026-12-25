@@ -305,13 +305,16 @@ class TermiVaultViewModel(
     fun openSftpForHost(
         host: HostEntity,
         initialPath: String? = null,
-        pendingUploadUri: Uri? = null
+        pendingUploadUri: Uri? = null,
+        forceScpFallback: Boolean? = null
     ): String {
+        val useScp = forceScpFallback ?: (host.id in preferences.value.scpHostIds)
         return sessionManager.openSftpSession(
             host = host,
             defaultThemeId = preferences.value.defaultThemeId,
             initialPath = initialPath,
-            pendingUploadUri = pendingUploadUri
+            pendingUploadUri = pendingUploadUri,
+            useScpFallback = useScp
         )
     }
 
@@ -368,13 +371,23 @@ class TermiVaultViewModel(
             } else {
                 val proto = runCatching { ConnectionProtocol.valueOf(recent.protocol) }.getOrDefault(ConnectionProtocol.SSH)
                 if (proto == ConnectionProtocol.LOCAL) {
-                    sessionManager.openLocalShell(preferences.value.defaultThemeId, preferences.value.autoRecordLogs)
+                    openLocalShell()
                     onOpenTerminal()
                 } else {
                     _pendingQuickConnectSpec.value = recent.targetSpec
                 }
             }
         }
+    }
+
+    fun openLocalShell(): String {
+        val prefs = preferences.value
+        return sessionManager.openLocalShell(
+            themeId = prefs.defaultThemeId,
+            autoRecordLog = prefs.autoRecordLogs,
+            customShellPath = prefs.localShellPath,
+            initCommand = prefs.localShellInitCmd
+        )
     }
 
     fun clearRecentConnections() {
@@ -756,6 +769,8 @@ class TermiVaultViewModel(
     // --- Preferences Updates ---
     fun completeOnboarding() = viewModelScope.launch { prefsRepository.setOnboardingCompleted(true) }
     fun replayOnboarding() = viewModelScope.launch { prefsRepository.setOnboardingCompleted(false) }
+    fun setAppThemeMode(mode: com.termiusx.data.preferences.AppThemeMode) = viewModelScope.launch { prefsRepository.updateAppThemeMode(mode) }
+    fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateAmoledBlack(enabled) }
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateDynamicColor(enabled) }
     fun setDefaultTheme(themeId: String) = viewModelScope.launch { prefsRepository.updateTheme(themeId) }
     fun setTerminalFont(fontId: String) = viewModelScope.launch { prefsRepository.updateTerminalFont(fontId) }
@@ -794,6 +809,16 @@ class TermiVaultViewModel(
     fun setDefaultCompression(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateDefaultCompression(enabled) }
     fun setAutoReconnectOnNetworkChange(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateAutoReconnectOnNetworkChange(enabled) }
     fun setLegacyBackspace(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateLegacyBackspace(enabled) }
+    fun setShowTerminalMetricsBar(enabled: Boolean) = viewModelScope.launch {
+        prefsRepository.updateShowTerminalMetricsBar(enabled)
+    }
+    fun setHostScpTransport(hostId: Long, useScp: Boolean) = viewModelScope.launch {
+        prefsRepository.setHostScpTransport(hostId, useScp)
+    }
+    fun updateLocalShellConfig(shellPath: String, initCommand: String) = viewModelScope.launch {
+        prefsRepository.updateLocalShellConfig(shellPath, initCommand)
+        _statusMessage.value = "Local Shell settings updated"
+    }
     fun saveWolConfig(hostId: Long, config: WolHostConfig?) = viewModelScope.launch {
         prefsRepository.saveWolConfig(hostId, config)
     }

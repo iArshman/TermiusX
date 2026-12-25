@@ -162,7 +162,9 @@ class SessionForegroundService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "termiusx_active_sessions"
+        private const val CHANNEL_ID_TRANSFERS = "termiusx_transfers"
         private const val NOTIFICATION_ID = 4201
+        private const val NOTIFICATION_ID_TRANSFER = 4202
         private const val ACTION_DISCONNECT_ALL = "com.termiusx.service.ACTION_DISCONNECT_ALL"
         private const val EXTRA_TERMINALS = "extra_terminals"
         private const val EXTRA_SFTP = "extra_sftp"
@@ -174,6 +176,66 @@ class SessionForegroundService : Service() {
 
         @Volatile
         private var isServiceRunning: Boolean = false
+
+        @Volatile
+        private var lastTransferNotifEmitMs: Long = 0L
+
+        fun updateTransferProgressNotification(
+            context: Context,
+            activeCount: Int,
+            title: String,
+            subtitle: String,
+            progressPercent: Int,
+            indeterminate: Boolean = false
+        ) {
+            runCatching {
+                val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                if (activeCount <= 0) {
+                    lastTransferNotifEmitMs = 0L
+                    mgr.cancel(NOTIFICATION_ID_TRANSFER)
+                    return
+                }
+                val now = System.currentTimeMillis()
+                if (progressPercent in 1..99 && now - lastTransferNotifEmitMs < 450L) return
+                lastTransferNotifEmitMs = now
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val channel = NotificationChannel(
+                        CHANNEL_ID_TRANSFERS,
+                        "File Transfers",
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = "Live upload and download progress for SFTP / SCP transfers"
+                        setShowBadge(false)
+                    }
+                    mgr.createNotificationChannel(channel)
+                }
+
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val openPending = PendingIntent.getActivity(
+                    context,
+                    102,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+                val notif = NotificationCompat.Builder(context, CHANNEL_ID_TRANSFERS)
+                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                    .setContentTitle(title)
+                    .setContentText(subtitle)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                    .setProgress(100, progressPercent.coerceIn(0, 100), indeterminate)
+                    .setContentIntent(openPending)
+                    .build()
+
+                mgr.notify(NOTIFICATION_ID_TRANSFER, notif)
+            }
+        }
 
         fun syncState(
             context: Context,

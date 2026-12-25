@@ -77,11 +77,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val GITHUB_REPO_URL = "https://github.com/irexanon/TermiusX"
-private const val GITHUB_ISSUES_URL = "https://github.com/irexanon/TermiusX/issues"
-private const val GITHUB_DEVELOPER_URL = "https://github.com/iarshman"
-private const val UPDATE_CHECK_ENDPOINT = "https://api.github.com/repos/irexanon/TermiusX/releases/latest"
-private const val FALLBACK_DOWNLOAD_URL = "https://github.com/irexanon/TermiusX/releases"
+private const val GITHUB_REPO_URL = "https://github.com/iArshman/TermiusX"
+private const val GITHUB_ISSUES_URL = "https://github.com/iArshman/TermiusX/issues"
+private const val GITHUB_DEVELOPER_URL = "https://github.com/iArshman"
+private const val UPDATE_CHECK_ENDPOINT = "https://api.github.com/repos/iArshman/TermiusX/releases/latest"
+private const val FALLBACK_DOWNLOAD_URL = "https://github.com/iArshman/TermiusX/releases"
 
 private sealed interface UpdateCheckUiState {
     data object Idle : UpdateCheckUiState
@@ -454,7 +454,7 @@ internal fun AboutSubScreen(
                         iconBg = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                         title = "GitHub repository",
-                        subtitle = "irexanon/TermiusX",
+                        subtitle = "iArshman/TermiusX",
                         isExternal = true,
                         onClick = { openExternalUrl(context, GITHUB_REPO_URL, onStatusMessage) },
                         testTag = "btn_about_github"
@@ -478,7 +478,7 @@ internal fun AboutSubScreen(
                         iconBg = extras.statusConnected.copy(alpha = 0.18f),
                         iconTint = extras.statusConnected,
                         title = "Developer",
-                        subtitle = "Muhammad Arshman · @iarshman",
+                        subtitle = "Muhammad Arshman · @iArshman",
                         isExternal = true,
                         onClick = { openExternalUrl(context, GITHUB_DEVELOPER_URL, onStatusMessage) },
                         testTag = "btn_about_developer"
@@ -490,7 +490,7 @@ internal fun AboutSubScreen(
                         iconBg = MaterialTheme.colorScheme.errorContainer,
                         iconTint = MaterialTheme.colorScheme.onErrorContainer,
                         title = "Open-source licenses",
-                        subtitle = "License and third-party notices",
+                        subtitle = "GNU GPL v3.0 & third-party notices",
                         isExternal = false,
                         onClick = { showLicensesDialog = true },
                         testTag = "btn_about_licenses"

@@ -83,6 +83,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.termiusx.ui.theme.TermiVaultThemeExtras
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -612,7 +613,7 @@ internal fun HostBadgeAndColorSheet(
                                 Icon(
                                     imageVector = Icons.Filled.Check,
                                     contentDescription = "$name selected",
-                                    tint = Color(0xFF0A0F14),
+                                    tint = TermiVaultThemeExtras.inkOnLightAccent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

@@ -860,19 +860,47 @@ object SshConnectionEngine {
         TelnetTransport(socket)
     }
 
-    suspend fun openLocalShell(context: Context, terminalType: String = "xterm-256color"): LocalShellTransport =
-        withContext(Dispatchers.IO) {
-            val shellBin = if (java.io.File("/system/bin/sh").exists()) "/system/bin/sh" else "/bin/sh"
-            val pb = ProcessBuilder(shellBin, "-i")
-            pb.directory(context.filesDir)
-            pb.redirectErrorStream(true)
-            val env = pb.environment()
-            env["TERM"] = terminalType.ifBlank { "xterm-256color" }
-            env["HOME"] = context.filesDir.absolutePath
-            env["PS1"] = "\\u@android:\\w\\$ "
-            val process = pb.start()
-            LocalShellTransport(process)
+    fun detectAvailableLocalShells(): List<Pair<String, String>> {
+        val candidates = listOf(
+            "Android System Shell" to "/system/bin/sh",
+            "MirBSD Korn Shell (mksh)" to "/system/bin/mksh",
+            "POSIX sh" to "/bin/sh",
+            "Termux bash" to "/data/data/com.termux/files/usr/bin/bash",
+            "Termux zsh" to "/data/data/com.termux/files/usr/bin/zsh",
+            "System bash" to "/system/xbin/bash"
+        )
+        return candidates.filter { (_, path) ->
+            val f = java.io.File(path)
+            f.exists() && f.canExecute()
         }
+    }
+
+    suspend fun openLocalShell(
+        context: Context,
+        terminalType: String = "xterm-256color",
+        customShellPath: String = ""
+    ): LocalShellTransport = withContext(Dispatchers.IO) {
+        val custom = customShellPath.trim().takeIf { it.isNotEmpty() }?.let { java.io.File(it) }
+        val shellBin = when {
+            custom != null && custom.exists() && custom.canExecute() -> custom.absolutePath
+            java.io.File("/system/bin/sh").exists() -> "/system/bin/sh"
+            else -> "/bin/sh"
+        }
+        val homeDir = java.io.File(context.filesDir, "local_home").apply { mkdirs() }
+        val binDir = java.io.File(homeDir, "bin").apply { mkdirs() }
+        val pb = ProcessBuilder(shellBin, "-i")
+        pb.directory(homeDir)
+        pb.redirectErrorStream(true)
+        val env = pb.environment()
+        env["TERM"] = terminalType.ifBlank { "xterm-256color" }
+        env["HOME"] = homeDir.absolutePath
+        env["TMPDIR"] = context.cacheDir.absolutePath
+        val existingPath = env["PATH"] ?: "/system/bin:/system/xbin"
+        env["PATH"] = "${binDir.absolutePath}:$existingPath"
+        env["PS1"] = "\\u@termiusx:\\w\\$ "
+        val process = pb.start()
+        LocalShellTransport(process)
+    }
 
     /**
      * Lightweight OS/Distro probe matching Termius OSTypeExecCommand over an already-connected

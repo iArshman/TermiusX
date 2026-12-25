@@ -19,6 +19,7 @@ import com.termiusx.ssh.KeyboardInteractivePrompt
 import com.termiusx.ssh.LocalWorkspaceManager
 import com.termiusx.ssh.SftpFileItem
 import com.termiusx.ssh.SshConnectionEngine
+import com.termiusx.ssh.SshTransport
 import com.termiusx.ssh.TelnetIacProcessor
 import com.termiusx.ssh.TelnetTransport
 import kotlinx.coroutines.CancellationException
@@ -304,13 +305,19 @@ class TerminalSessionManager(
 
     // --- Terminal Sessions ---
 
-    fun openLocalShell(themeId: String, autoRecordLog: Boolean): String {
+    fun openLocalShell(
+        themeId: String,
+        autoRecordLog: Boolean,
+        customShellPath: String = "",
+        initCommand: String = ""
+    ): String {
         val tabId = "term_${UUID.randomUUID()}"
+        val resolvedLabel = customShellPath.trim().substringAfterLast('/').ifBlank { "sh" }
         val tab = TerminalTabState(
             id = tabId,
             hostId = null,
             title = "Local Shell",
-            subtitle = "/system/bin/sh",
+            subtitle = customShellPath.trim().ifBlank { "/system/bin/sh" },
             protocol = ConnectionProtocol.LOCAL,
             status = SessionStatus.CONNECTING,
             themeId = themeId,
@@ -325,7 +332,11 @@ class TerminalSessionManager(
 
         runtime.connectJob = scope.launch {
             try {
-                val transport = SshConnectionEngine.openLocalShell(appContext, defaultTerminalType)
+                val transport = SshConnectionEngine.openLocalShell(
+                    context = appContext,
+                    terminalType = defaultTerminalType,
+                    customShellPath = customShellPath
+                )
                 if (!runtimes.containsKey(tabId)) {
                     transport.close()
                     return@launch
@@ -335,8 +346,12 @@ class TerminalSessionManager(
                     runCatching { transport.close() }
                 }
                 updateTabStatus(tabId, SessionStatus.CONNECTED, null)
-                runtime.emulator.feedLocalText("TermiusX Local Shell (/system/bin/sh)\n")
+                runtime.emulator.feedLocalText("TermiusX Local Shell ($resolvedLabel) • HOME=~/local_home\r\n")
                 startReaderLoop(tabId, runtime, isTelnet = false, isResilient = false, fallbackThemeId = themeId)
+                if (initCommand.isNotBlank()) {
+                    delay(120)
+                    runtime.sendText(initCommand.trimEnd() + "\n")
+                }
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -345,6 +360,18 @@ class TerminalSessionManager(
             }
         }
         return tabId
+    }
+
+    suspend fun probeTmuxSessions(tabId: String): Result<TmuxProbeResult> {
+        val transport = runtimes[tabId]?.transport as? SshTransport
+            ?: return Result.failure(IllegalStateException("Active SSH session required for tmux."))
+        return TmuxHelper.probeRemoteSessions(transport.primarySession)
+    }
+
+    suspend fun killTmuxSession(tabId: String, sessionName: String): Result<Unit> {
+        val transport = runtimes[tabId]?.transport as? SshTransport
+            ?: return Result.failure(IllegalStateException("Active SSH session required for tmux."))
+        return TmuxHelper.killRemoteSession(transport.primarySession, sessionName)
     }
 
     fun openHostSession(
@@ -571,6 +598,13 @@ class TerminalSessionManager(
             },
             onClipboardCopy = { text ->
                 onClipboardCopyCallback(text)
+            },
+            onProgressChange = { state, percent ->
+                _terminalTabs.update { list ->
+                    list.map {
+                        if (it.id == tabId) it.copy(progressState = state, progressPercent = percent) else it
+                    }
+                }
             }
         )
         runtimeRef = LiveTerminalRuntime(
@@ -956,11 +990,19 @@ class TerminalSessionManager(
         host: HostEntity,
         defaultThemeId: String,
         initialPath: String? = null,
-        pendingUploadUri: android.net.Uri? = null
-    ): String = sftpDelegate.openSftpSession(host, defaultThemeId, initialPath, pendingUploadUri)
+        pendingUploadUri: android.net.Uri? = null,
+        useScpFallback: Boolean = false
+    ): String = sftpDelegate.openSftpSession(host, defaultThemeId, initialPath, pendingUploadUri, useScpFallback)
 
-    fun reconnectSftpTab(tabId: String, defaultThemeId: String) =
-        sftpDelegate.reconnectSftpTab(tabId, defaultThemeId)
+    fun reconnectSftpTab(tabId: String, defaultThemeId: String, forceScpFallback: Boolean? = null) =
+        sftpDelegate.reconnectSftpTab(tabId, defaultThemeId, forceScpFallback)
+
+    suspend fun sftpReadFileChunk(
+        tabId: String,
+        remotePath: String,
+        offset: Long,
+        maxBytes: Int
+    ): Result<Pair<ByteArray, Long>> = sftpDelegate.sftpReadFileChunk(tabId, remotePath, offset, maxBytes)
 
     fun navigateSftp(tabId: String, path: String, recordBackStack: Boolean = true) =
         sftpDelegate.navigateSftp(tabId, path, recordBackStack)

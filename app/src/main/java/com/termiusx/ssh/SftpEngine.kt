@@ -34,12 +34,17 @@ data class SftpFileItem(
 class SftpClientSession(
     val sessionsChain: List<Session>,
     val primarySession: Session,
-    private val channelSftp: ChannelSftp
+    private val channelSftp: ChannelSftp?
 ) {
+    val isScpMode: Boolean = channelSftp == null
+    private val scpBackend: ScpFileBackend by lazy {
+        ScpFileBackend(primarySession) { cmd, timeout, stdin -> execShellCommand(cmd, timeout, stdin) }
+    }
+
     // JSch ChannelSftp is NOT thread-safe; guard browsing ops with a mutex and open dedicated channels for parallel transfers.
     private val browseMutex = Mutex()
 
-    fun isConnected(): Boolean = primarySession.isConnected && channelSftp.isConnected
+    fun isConnected(): Boolean = primarySession.isConnected && (isScpMode || channelSftp?.isConnected == true)
 
     private suspend fun <T> withDedicatedChannel(block: (ChannelSftp) -> T): T = withContext(Dispatchers.IO) {
         if (!primarySession.isConnected) {
@@ -55,7 +60,8 @@ class SftpClientSession(
     }
 
     suspend fun pwd(): String = withContext(Dispatchers.IO) {
-        browseMutex.withLock { channelSftp.pwd() }
+        val ch = channelSftp ?: return@withContext scpBackend.pwd()
+        browseMutex.withLock { ch.pwd() }
     }
 
     fun normalizeDir(path: String): String = SftpArchiveHelper.normalizeRemotePath(path)
@@ -63,8 +69,9 @@ class SftpClientSession(
     fun joinRemotePath(dir: String, name: String): String = SftpArchiveHelper.joinRemotePath(dir, name)
 
     suspend fun exists(remotePath: String): Boolean = withContext(Dispatchers.IO) {
+        val ch = channelSftp ?: return@withContext scpBackend.exists(remotePath)
         browseMutex.withLock {
-            runCatching { channelSftp.lstat(remotePath) }.isSuccess
+            runCatching { ch.lstat(remotePath) }.isSuccess
         }
     }
 
@@ -87,10 +94,11 @@ class SftpClientSession(
         path.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
 
     suspend fun listDirectory(path: String): List<SftpFileItem> = withContext(Dispatchers.IO) {
+        val ch = channelSftp ?: return@withContext scpBackend.listDirectory(path)
         browseMutex.withLock {
             val normalized = normalizeDir(path)
             @Suppress("UNCHECKED_CAST")
-            val entries = channelSftp.ls(escapeSftpGlob(normalized)) as java.util.Vector<ChannelSftp.LsEntry>
+            val entries = ch.ls(escapeSftpGlob(normalized)) as java.util.Vector<ChannelSftp.LsEntry>
             val filtered = entries.filter { it.filename != "." && it.filename != ".." }
             // Cap synchronous per-symlink stat/readlink round-trips so huge dirs like /usr/bin load fast
             val resolveSymlinks = filtered.count { it.attrs.isLink } <= 48
@@ -101,10 +109,10 @@ class SftpClientSession(
                 val childPath = joinRemotePath(normalized, entry.filename)
                 val isLink = attrs.isLink
                 val linkTarget = if (isLink && resolveSymlinks) {
-                    runCatching { channelSftp.readlink(childPath) }.getOrNull()
+                    runCatching { ch.readlink(childPath) }.getOrNull()
                 } else null
                 val targetIsDir = if (isLink && resolveSymlinks) {
-                    runCatching { channelSftp.stat(childPath).isDir }.getOrDefault(false)
+                    runCatching { ch.stat(childPath).isDir }.getOrDefault(false)
                 } else attrs.isDir
                 SftpFileItem(
                     name = entry.filename,
@@ -124,29 +132,37 @@ class SftpClientSession(
     }
 
     suspend fun mkdir(path: String) = withContext(Dispatchers.IO) {
-        browseMutex.withLock { channelSftp.mkdir(path) }
+        val ch = channelSftp ?: return@withContext scpBackend.mkdir(path)
+        browseMutex.withLock { ch.mkdir(path) }
     }
 
     suspend fun createEmptyFile(path: String) = withContext(Dispatchers.IO) {
+        if (isScpMode) {
+            scpBackend.createEmptyFile(path)
+            return@withContext
+        }
         withDedicatedChannel { ch ->
             ch.put(ByteArray(0).inputStream(), path, ChannelSftp.OVERWRITE)
         }
     }
 
     suspend fun rename(oldPath: String, newPath: String) = withContext(Dispatchers.IO) {
-        browseMutex.withLock { channelSftp.rename(oldPath, newPath) }
+        val ch = channelSftp ?: return@withContext scpBackend.rename(oldPath, newPath)
+        browseMutex.withLock { ch.rename(oldPath, newPath) }
     }
 
     suspend fun chmod(octalMask: Int, path: String) = withContext(Dispatchers.IO) {
-        browseMutex.withLock { channelSftp.chmod(octalMask, path) }
+        val ch = channelSftp ?: return@withContext scpBackend.chmod(octalMask, path)
+        browseMutex.withLock { ch.chmod(octalMask, path) }
     }
 
     suspend fun delete(path: String, isDirectory: Boolean) = withContext(Dispatchers.IO) {
+        val ch = channelSftp ?: return@withContext scpBackend.delete(path, isDirectory)
         browseMutex.withLock {
             if (isDirectory) {
-                deleteRecursive(channelSftp, path)
+                deleteRecursive(ch, path)
             } else {
-                channelSftp.rm(path)
+                ch.rm(path)
             }
         }
     }
@@ -330,38 +346,83 @@ class SftpClientSession(
     suspend fun sudoWriteTextFile(remotePath: String, content: String, sudoPassword: String) {
         val qPath = SftpArchiveHelper.shellSingleQuote(remotePath)
         val b64 = Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        runSudo("printf '%s' '$b64' | base64 -d | tee $qPath > /dev/null", sudoPassword)
+        // Preserve original POSIX permissions if the file already exists
+        val script = "mode=\$(stat -c %a $qPath 2>/dev/null || true); " +
+            "printf '%s' '$b64' | base64 -d | tee $qPath > /dev/null && " +
+            "if [ -n \"\$mode\" ]; then chmod \"\$mode\" $qPath 2>/dev/null || true; fi"
+        runSudo(script, sudoPassword)
     }
 
-    suspend fun readTextFile(path: String, maxBytes: Int = 1024 * 1024): String = withDedicatedChannel { ch ->
-        val attrs = runCatching { ch.stat(path) }.getOrNull()
-        if (attrs != null && attrs.size > maxBytes) {
-            error("File is too large for inline editor (> 1 MB). Download it instead.")
-        }
-        val out = ByteArrayOutputStream()
-        ch.get(path).use { input ->
-            val buf = ByteArray(8192)
-            var total = 0
-            while (total <= maxBytes) {
-                val read = input.read(buf, 0, minOf(buf.size, maxBytes + 1 - total))
-                if (read <= 0) break
-                out.write(buf, 0, read)
-                total += read
+    /**
+     * Reads a bounded byte window at [offset] (up to [maxBytes]) plus total file size.
+     * Supports huge log files and binary hex inspection without downloading the full file.
+     */
+    suspend fun readFileChunk(remotePath: String, offset: Long, maxBytes: Int): Pair<ByteArray, Long> {
+        if (isScpMode) return scpBackend.readFileChunk(remotePath, offset, maxBytes)
+        return withDedicatedChannel { ch ->
+            val total = runCatching { ch.stat(remotePath).size }.getOrDefault(0L)
+            if (total <= 0L || offset >= total) return@withDedicatedChannel ByteArray(0) to total
+            val out = ByteArrayOutputStream()
+            ch.get(remotePath, null, offset.coerceAtLeast(0L)).use { input ->
+                val buf = ByteArray(8192)
+                var remaining = maxBytes
+                while (remaining > 0) {
+                    val read = input.read(buf, 0, minOf(buf.size, remaining))
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                    remaining -= read
+                }
             }
-            if (total > maxBytes) {
-                error("File is too large for inline editor (> 1 MB). Download it instead.")
-            }
+            out.toByteArray() to total
         }
-        val bytes = out.toByteArray()
-        if (bytes.any { it == 0.toByte() }) {
-            error("Binary file cannot be opened in the text editor.")
-        }
-        String(bytes, Charsets.UTF_8)
     }
 
-    suspend fun writeTextFile(path: String, content: String) = withDedicatedChannel { ch ->
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        ch.put(bytes.inputStream(), path, ChannelSftp.OVERWRITE)
+    suspend fun readTextFile(path: String, maxBytes: Int = 1024 * 1024): String {
+        if (isScpMode) return scpBackend.readTextFile(path, maxBytes)
+        return withDedicatedChannel { ch ->
+            val attrs = runCatching { ch.stat(path) }.getOrNull()
+            if (attrs != null && attrs.size > maxBytes) {
+                error("File is too large for inline editor (> 1 MB). Use Preview for chunked view.")
+            }
+            val out = ByteArrayOutputStream()
+            ch.get(path).use { input ->
+                val buf = ByteArray(8192)
+                var total = 0
+                while (total <= maxBytes) {
+                    val read = input.read(buf, 0, minOf(buf.size, maxBytes + 1 - total))
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                    total += read
+                }
+                if (total > maxBytes) {
+                    error("File is too large for inline editor (> 1 MB). Use Preview for chunked view.")
+                }
+            }
+            val bytes = out.toByteArray()
+            if (bytes.any { it == 0.toByte() }) {
+                error("Binary file cannot be opened in the text editor.")
+            }
+            String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    /**
+     * Permission-safe remote text write: captures existing POSIX octal mode (e.g. 0755 scripts or
+     * 0600 secrets) and restores it after overwriting so executable/private permissions never break.
+     */
+    suspend fun writeTextFile(path: String, content: String) {
+        if (isScpMode) {
+            scpBackend.writeTextFile(path, content)
+            return
+        }
+        withDedicatedChannel { ch ->
+            val originalMode = runCatching { ch.stat(path).permissions and 0xFFF }.getOrNull()
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            ch.put(bytes.inputStream(), path, ChannelSftp.OVERWRITE)
+            if (originalMode != null) {
+                runCatching { ch.chmod(originalMode, path) }
+            }
+        }
     }
 
     private fun createThrottledMonitor(
@@ -400,21 +461,35 @@ class SftpClientSession(
         totalBytesHint: Long,
         cancelled: AtomicBoolean,
         onProgress: (transferred: Long, total: Long) -> Unit
-    ) = withDedicatedChannel { ch ->
+    ) {
         targetFile.parentFile?.mkdirs()
-        val monitor = createThrottledMonitor(totalBytesHint, cancelled, onProgress)
-        try {
-            targetFile.outputStream().use { out ->
-                ch.get(remotePath, out, monitor)
+        if (isScpMode) {
+            try {
+                targetFile.outputStream().use { out ->
+                    scpBackend.downloadToStream(remotePath, out, totalBytesHint, cancelled, onProgress)
+                }
+                if (cancelled.get()) runCatching { targetFile.delete() }
+            } catch (t: Throwable) {
+                if (cancelled.get()) runCatching { targetFile.delete() }
+                throw t
             }
-            if (cancelled.get()) {
-                runCatching { targetFile.delete() }
+            return
+        }
+        withDedicatedChannel { ch ->
+            val monitor = createThrottledMonitor(totalBytesHint, cancelled, onProgress)
+            try {
+                targetFile.outputStream().use { out ->
+                    ch.get(remotePath, out, monitor)
+                }
+                if (cancelled.get()) {
+                    runCatching { targetFile.delete() }
+                }
+            } catch (t: Throwable) {
+                if (cancelled.get()) {
+                    runCatching { targetFile.delete() }
+                }
+                throw t
             }
-        } catch (t: Throwable) {
-            if (cancelled.get()) {
-                runCatching { targetFile.delete() }
-            }
-            throw t
         }
     }
 
@@ -489,12 +564,20 @@ class SftpClientSession(
         totalBytesHint: Long,
         cancelled: AtomicBoolean,
         onProgress: (transferred: Long, total: Long) -> Unit
-    ) = withDedicatedChannel { ch ->
+    ) {
         val out = contentResolver.openOutputStream(targetUri)
             ?: error("Unable to open destination file for writing.")
-        val monitor = createThrottledMonitor(totalBytesHint, cancelled, onProgress)
-        out.use { outStream ->
-            ch.get(remotePath, outStream, monitor)
+        if (isScpMode) {
+            out.use { outStream ->
+                scpBackend.downloadToStream(remotePath, outStream, totalBytesHint, cancelled, onProgress)
+            }
+            return
+        }
+        withDedicatedChannel { ch ->
+            val monitor = createThrottledMonitor(totalBytesHint, cancelled, onProgress)
+            out.use { outStream ->
+                ch.get(remotePath, outStream, monitor)
+            }
         }
     }
 
@@ -504,15 +587,27 @@ class SftpClientSession(
         overrideFileName: String? = null,
         cancelled: AtomicBoolean,
         onProgress: (transferred: Long, total: Long) -> Unit
-    ): String = withDedicatedChannel { ch ->
+    ): String {
         val fileName = overrideFileName ?: sourceFile.name
         val remotePath = joinRemotePath(remoteDir, fileName)
-        val total = sourceFile.length().coerceAtLeast(1L)
-        val monitor = createThrottledMonitor(total, cancelled, onProgress)
-        sourceFile.inputStream().use { inp ->
-            ch.put(inp, remotePath, monitor, ChannelSftp.OVERWRITE)
+        val total = sourceFile.length().coerceAtLeast(0L)
+        if (isScpMode) {
+            sourceFile.inputStream().use { inp ->
+                scpBackend.uploadFromStream(inp, total, remotePath, cancelled, onProgress)
+            }
+            return remotePath
         }
-        remotePath
+        return withDedicatedChannel { ch ->
+            val originalMode = runCatching { ch.stat(remotePath).permissions and 0xFFF }.getOrNull()
+            val monitor = createThrottledMonitor(total.coerceAtLeast(1L), cancelled, onProgress)
+            sourceFile.inputStream().use { inp ->
+                ch.put(inp, remotePath, monitor, ChannelSftp.OVERWRITE)
+            }
+            if (originalMode != null && !cancelled.get()) {
+                runCatching { ch.chmod(originalMode, remotePath) }
+            }
+            remotePath
+        }
     }
 
     suspend fun uploadDirectoryRecursive(
@@ -564,18 +659,30 @@ class SftpClientSession(
         overrideFileName: String? = null,
         cancelled: AtomicBoolean,
         onProgress: (transferred: Long, total: Long) -> Unit
-    ): String = withDedicatedChannel { ch ->
+    ): String {
         val fileName = overrideFileName ?: resolveDisplayName(contentResolver, sourceUri)
             ?: "upload_${System.currentTimeMillis()}"
         val remotePath = joinRemotePath(remoteDir, fileName)
         val sizeHint = resolveFileSize(contentResolver, sourceUri)
         val input = contentResolver.openInputStream(sourceUri)
             ?: error("Unable to open selected file for reading.")
-        val monitor = createThrottledMonitor(sizeHint, cancelled, onProgress)
-        input.use { inStream ->
-            ch.put(inStream, remotePath, monitor, ChannelSftp.OVERWRITE)
+        if (isScpMode) {
+            input.use { inStream ->
+                scpBackend.uploadFromStream(inStream, sizeHint, remotePath, cancelled, onProgress)
+            }
+            return remotePath
         }
-        remotePath
+        return withDedicatedChannel { ch ->
+            val originalMode = runCatching { ch.stat(remotePath).permissions and 0xFFF }.getOrNull()
+            val monitor = createThrottledMonitor(sizeHint.coerceAtLeast(1L), cancelled, onProgress)
+            input.use { inStream ->
+                ch.put(inStream, remotePath, monitor, ChannelSftp.OVERWRITE)
+            }
+            if (originalMode != null && !cancelled.get()) {
+                runCatching { ch.chmod(originalMode, remotePath) }
+            }
+            remotePath
+        }
     }
 
     /**
@@ -624,7 +731,7 @@ class SftpClientSession(
     }
 
     fun close() {
-        runCatching { channelSftp.disconnect() }
+        runCatching { channelSftp?.disconnect() }
         sessionsChain.asReversed().forEach { runCatching { it.disconnect() } }
     }
 

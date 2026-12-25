@@ -106,6 +106,7 @@ import com.termiusx.R
 import com.termiusx.ui.components.expressiveCookieShape
 import com.termiusx.ui.components.expressiveGroupShape
 import com.termiusx.ui.theme.JetBrainsMonoFamily
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TermiVaultThemeExtras
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -183,41 +184,28 @@ internal fun OnboardingWelcomeStep(
     }
 
     val entryScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.72f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        targetValue = if (entered) 1f else 0.78f,
+        animationSpec = TermiVaultMotion.spatialSlow(),
         label = "welcome_entry_scale"
     )
     val boopScale by animateFloatAsState(
-        targetValue = if (booped) 1.13f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioHighBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (booped) 1.09f else 1f,
+        animationSpec = TermiVaultMotion.spatialFast(),
         label = "welcome_boop_scale"
     )
 
-    val inf = rememberInfiniteTransition(label = "hero_motion")
-    val scallopRot by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
-        label = "scallop_rot"
-    )
-    val bob by inf.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "hero_bob"
-    )
-    val cursorAlpha by inf.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "cursor_blink"
-    )
+    val scallopRot = if (!reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "hero_motion")
+        val rot by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
+            label = "scallop_rot"
+        )
+        rot
+    } else {
+        0f
+    }
 
     fun boopHero() {
         onTapHaptic()
@@ -271,9 +259,8 @@ internal fun OnboardingWelcomeStep(
             }
 
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                shadowElevation = 14.dp,
-                border = BorderStroke(1.2.dp, primary.copy(alpha = 0.38f)),
+                shape = MaterialTheme.shapes.extraLarge,
+                border = BorderStroke(1.2.dp, primary.copy(alpha = 0.42f)),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.size(84.dp)
             ) {
@@ -285,14 +272,13 @@ internal fun OnboardingWelcomeStep(
                 )
             }
 
-            val drift = if (reducedMotion) 0f else bob
             OrbitMiniPill(
                 label = "SSH",
                 icon = Icons.Filled.Terminal,
                 accent = primary,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-4).dp, y = (14 + drift * 0.7f).dp)
+                    .offset(x = (-4).dp, y = 14.dp)
             )
             OrbitMiniPill(
                 label = "SFTP",
@@ -300,7 +286,7 @@ internal fun OnboardingWelcomeStep(
                 accent = extras.statusSftp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .offset(x = 2.dp, y = (-18 - drift * 0.7f).dp)
+                    .offset(x = 2.dp, y = (-18).dp)
             )
             OrbitMiniPill(
                 label = "Live",
@@ -308,7 +294,7 @@ internal fun OnboardingWelcomeStep(
                 accent = extras.statusConnected,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = (-2).dp, y = (-12 + drift * 0.5f).dp)
+                    .offset(x = (-2).dp, y = (-12).dp)
             )
         }
 
@@ -410,7 +396,6 @@ internal fun OnboardingWelcomeStep(
                                 modifier = Modifier
                                     .width(7.dp)
                                     .height(15.dp)
-                                    .alpha(if (reducedMotion) 1f else cursorAlpha)
                                     .clip(RoundedCornerShape(2.dp))
                                     .background(tertiary)
                             )
@@ -446,7 +431,6 @@ private fun OrbitMiniPill(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = CircleShape,
-        shadowElevation = 6.dp,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
@@ -485,13 +469,18 @@ internal fun OnboardingUseCaseStep(
 ) {
     val extras = TermiVaultThemeExtras
     val items = OnboardingUseCase.entries
-    val inf = rememberInfiniteTransition(label = "usecase_crest")
-    val crestRot by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
-        label = "usecase_crest_rot"
-    )
+    val crestRot = if (!reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "usecase_crest")
+        val rot by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing), RepeatMode.Restart),
+            label = "usecase_crest_rot"
+        )
+        rot
+    } else {
+        0f
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -819,13 +808,18 @@ internal fun OnboardingPermissionsStep(
         label = "perm_hero_pop"
     )
 
-    val inf = rememberInfiniteTransition(label = "perm_crest_anim")
-    val crestRot by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Restart),
-        label = "perm_crest_rot"
-    )
+    val crestRot = if (!reducedMotion) {
+        val inf = rememberInfiniteTransition(label = "perm_crest_anim")
+        val rot by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Restart),
+            label = "perm_crest_rot"
+        )
+        rot
+    } else {
+        0f
+    }
     val cardCount = if (biometricAvailable) 4 else 3
 
     Column(

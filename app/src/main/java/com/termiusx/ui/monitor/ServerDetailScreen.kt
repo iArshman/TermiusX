@@ -100,6 +100,7 @@ import com.termiusx.monitor.SystemdServiceItem
 import com.termiusx.monitor.WakeOnLanSender
 import com.termiusx.ui.TermiVaultViewModel
 import com.termiusx.ui.components.formatByteCount
+import com.termiusx.ui.theme.DigitRoll
 import com.termiusx.ui.theme.JetBrainsMonoFamily
 import com.termiusx.ui.theme.TermiVaultThemeExtras
 import kotlinx.coroutines.launch
@@ -207,25 +208,19 @@ fun ServerDetailScreen(
     }
 
     fun shareTelemetrySummary() {
-        val label = host.label.ifBlank { host.address }
-        val summary = if (snap != null) {
-            buildString {
-                appendLine("$label (${host.address})")
-                if (snap.osName.isNotBlank()) appendLine("OS: ${snap.osName}")
-                if (snap.hostname.isNotBlank()) appendLine("Host: ${snap.hostname}")
-                appendLine("Uptime: ${ServerTelemetryParser.formatUptime(snap.uptimeSeconds)}")
-                appendLine("CPU: ${ServerTelemetryParser.formatPercent(snap.cpu.totalPercent)} (${snap.cpu.coreCount} cores)")
-                appendLine("RAM: ${ServerTelemetryParser.formatPercent(snap.memory.usedPercent)} of ${formatByteCount(snap.memory.totalBytes)}")
-                appendLine("Net: ↑${ServerTelemetryParser.formatSpeedBps(snap.totalTxBytesPerSec)}  ↓${ServerTelemetryParser.formatSpeedBps(snap.totalRxBytesPerSec)}")
-            }.trim()
-        } else {
-            "$label (${host.username.ifBlank { "root" }}@${host.address}:${host.port ?: 22})"
+        val currentSnap = snap
+        if (currentSnap != null) {
+            ServerStatusPoster.shareServerStatusPoster(context, host, currentSnap)
+                .onFailure { showToast("Share failed: ${it.message}") }
+            return
         }
+        val label = host.label.ifBlank { host.address }
+        val fallback = "$label (${host.username.ifBlank { "root" }}@${host.address}:${host.port ?: 22})"
         runCatching {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, "$label — Server Status")
-                putExtra(Intent.EXTRA_TEXT, summary)
+                putExtra(Intent.EXTRA_TEXT, fallback)
             }
             context.startActivity(Intent.createChooser(intent, "Share server telemetry"))
         }.onFailure { showToast("Share failed: ${it.message}") }
@@ -563,7 +558,7 @@ fun ServerDetailScreen(
                                     KeyValueRow("Uptime", ServerTelemetryParser.formatUptime(snap.uptimeSeconds))
                                     KeyValueRow(
                                         "Load",
-                                        String.format(Locale.US, "%.2f  %.2f  %.2f", snap.load1, snap.load5, snap.load15),
+                                        String.format(Locale.getDefault(), "%.2f  %.2f  %.2f", snap.load1, snap.load5, snap.load15),
                                         monoValue = true
                                     )
                                 }
@@ -575,7 +570,7 @@ fun ServerDetailScreen(
                             val cpuColor = metricSeverityColor(snap.cpu.totalPercent, MaterialTheme.colorScheme.primary)
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = MaterialTheme.shapes.large,
                                 border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -590,10 +585,13 @@ fun ServerDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(
+                                        DigitRoll(
                                             text = ServerTelemetryParser.formatPercent(snap.cpu.totalPercent),
-                                            fontSize = 30.sp,
-                                            fontWeight = FontWeight.Normal,
+                                            style = MaterialTheme.typography.headlineLarge.copy(
+                                                fontSize = 30.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                fontFeatureSettings = "tnum"
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Row(
@@ -632,6 +630,21 @@ fun ServerDetailScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        if (snap.cpuFreqMhz != null) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = CircleShape
+                                            ) {
+                                                Text(
+                                                    text = ServerTelemetryParser.formatCpuFreq(snap.cpuFreqMhz),
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         if (snap.cpu.coreCount > 0) {
                                             Spacer(Modifier.width(8.dp))
                                             Text(
@@ -702,7 +715,7 @@ fun ServerDetailScreen(
                             val mem = snap.memory
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = MaterialTheme.shapes.large,
                                 border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -721,10 +734,13 @@ fun ServerDetailScreen(
                                             verticalAlignment = Alignment.Bottom,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
+                                            DigitRoll(
                                                 text = ServerTelemetryParser.formatPercent(mem.usedPercent),
-                                                fontSize = 28.sp,
-                                                fontWeight = FontWeight.Normal,
+                                                style = MaterialTheme.typography.headlineMedium.copy(
+                                                    fontSize = 28.sp,
+                                                    fontWeight = FontWeight.Normal,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
@@ -852,14 +868,28 @@ fun ServerDetailScreen(
                                     }
                                 }
                             ) {
-                                if (sortedIfaces.isEmpty()) {
-                                    Text(
-                                        text = "No active network interfaces reported.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (snap.tcpConnections.total > 0) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            TcpCountPill("EST", snap.tcpConnections.established, MaterialTheme.colorScheme.primary)
+                                            TcpCountPill("LISTEN", snap.tcpConnections.listen, MaterialTheme.colorScheme.secondary)
+                                            TcpCountPill("TW", snap.tcpConnections.timeWait, MaterialTheme.colorScheme.onSurfaceVariant)
+                                            TcpCountPill("TOTAL", snap.tcpConnections.total, MaterialTheme.colorScheme.onSurface)
+                                        }
+                                        if (sortedIfaces.isNotEmpty()) {
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                        }
+                                    }
+                                    if (sortedIfaces.isEmpty()) {
+                                        Text(
+                                            text = "No active network interfaces reported.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
                                         sortedIfaces.forEachIndexed { idx, iface ->
                                             if (idx > 0) {
                                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
@@ -1306,7 +1336,7 @@ private fun CompactStatPair(
 }
 
 private fun fmtDecimalPct(value: Float): String =
-    String.format(Locale.US, "%.1f%%", value.coerceIn(0f, 100f))
+    String.format(Locale.getDefault(), "%.1f%%", value.coerceIn(0f, 100f))
 
 @Composable
 internal fun MonitorSectionCard(
@@ -1423,3 +1453,36 @@ internal fun BreakdownPill(
         }
     }
 }
+
+@Composable
+private fun TcpCountPill(
+    label: String,
+    count: Int,
+    accent: Color
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = label,
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = count.toString(),
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
+        }
+    }
+}
+

@@ -129,8 +129,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import com.termiusx.data.local.ConnectionProtocol
 import com.termiusx.data.local.HostEntity
+import com.termiusx.data.preferences.AppThemeMode
 import com.termiusx.data.preferences.HardwareKeyAction
 import com.termiusx.data.preferences.ShakeAction
 import com.termiusx.monitor.ServerConnStatus
@@ -152,9 +156,12 @@ import com.termiusx.ui.sftp.SftpScreen
 import com.termiusx.ui.terminal.TerminalWorkspaceScreen
 import com.termiusx.ui.theme.HostIconStyle
 import com.termiusx.ui.theme.JetBrainsMonoFamily
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TermiVaultTheme
 import com.termiusx.ui.theme.TermiVaultThemeExtras
 import com.termiusx.ui.theme.TerminalThemes
+import com.termiusx.ui.theme.predictiveBack
+import com.termiusx.ui.theme.rememberPredictiveBackProgress
 import com.termiusx.ui.theme.rememberReducedMotion
 import com.termiusx.ui.vaults.VaultsScreen
 import kotlinx.coroutines.delay
@@ -183,8 +190,14 @@ class MainActivity : FragmentActivity() {
             val viewModel: TermiVaultViewModel = viewModel()
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
             val incomingIntent by latestIntent.collectAsStateWithLifecycle()
+            val systemInDark = isSystemInDarkTheme()
+            val isDarkTheme = when (prefs.appThemeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemInDark
+            }
             var terminalDarkBarOverride by remember { mutableStateOf<Boolean?>(null) }
-            val resolvedDarkBars = terminalDarkBarOverride ?: true
+            val resolvedDarkBars = terminalDarkBarOverride ?: isDarkTheme
 
             LaunchedEffect(resolvedDarkBars) {
                 val style = if (resolvedDarkBars) {
@@ -196,7 +209,9 @@ class MainActivity : FragmentActivity() {
             }
 
             TermiVaultTheme(
-                dynamicColor = prefs.dynamicColorEnabled
+                darkTheme = isDarkTheme,
+                dynamicColor = prefs.dynamicColorEnabled,
+                amoledBlack = prefs.amoledBlackEnabled
             ) {
                 val deviceSupportsAuth = remember {
                     BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
@@ -431,6 +446,15 @@ private fun TermiVaultAppRoot(
                     viewModel.setPendingShareUri(sharedUri)
                 }
             }
+            IncomingShareInbox.ACTION_INCOMING_SHARE -> {
+                val staged = IncomingShareInbox.consumeAll()
+                if (staged.isNotEmpty()) {
+                    viewModel.setPendingShareUri(Uri.fromFile(staged.first()))
+                    if (staged.size > 1) {
+                        viewModel.postMessage("Received ${staged.size} shared files — uploading first file")
+                    }
+                }
+            }
             "com.termiusx.action.QUICK_CONNECT",
             "com.termiusx.ACTION_QUICK_CONNECT" -> {
                 viewModel.setPendingQuickConnect("")
@@ -438,7 +462,7 @@ private fun TermiVaultAppRoot(
             }
             "com.termiusx.action.LOCAL_SHELL",
             "com.termiusx.ACTION_LOCAL_SHELL" -> {
-                viewModel.sessionManager.openLocalShell(prefs.defaultThemeId, prefs.autoRecordLogs)
+                viewModel.openLocalShell()
                 openTerminalFullscreen()
             }
         }
@@ -659,21 +683,24 @@ private fun TermiVaultAppRoot(
         return
     }
 
-    if (drawerState.isOpen) {
-        BackHandler { scope.launch { drawerState.close() } }
-    } else if (isMonitorOverlayOpen) {
-        BackHandler {
-            if (monitorDetailHost != null) closeMonitorDetail()
-            else {
+    val overlayBackProgress = rememberPredictiveBackProgress(
+        enabled = !drawerState.isOpen && (isMonitorOverlayOpen || isSftpOverlayOpen)
+    ) {
+        when {
+            isMonitorOverlayOpen && monitorDetailHost != null -> closeMonitorDetail()
+            isMonitorOverlayOpen -> {
                 isMonitorOverlayOpen = false
                 monitorDetailHostId = null
             }
+            isSftpOverlayOpen -> isSftpOverlayOpen = false
         }
-    } else if (isSftpOverlayOpen) {
-        BackHandler { isSftpOverlayOpen = false }
-    } else if (isActiveTerminalScreen) {
+    }
+
+    if (drawerState.isOpen) {
+        BackHandler { scope.launch { drawerState.close() } }
+    } else if (!isMonitorOverlayOpen && !isSftpOverlayOpen && isActiveTerminalScreen) {
         BackHandler { isTerminalFullscreen = false }
-    } else if (currentDestination != MainDestination.HOSTS) {
+    } else if (!isMonitorOverlayOpen && !isSftpOverlayOpen && currentDestination != MainDestination.HOSTS) {
         BackHandler { navigateTo(MainDestination.HOSTS) }
     }
 
@@ -692,6 +719,7 @@ private fun TermiVaultAppRoot(
             .background(MaterialTheme.colorScheme.background)
     ) {
         val isExpanded = maxWidth >= 600.dp
+        val isDualPaneExpanded = maxWidth >= 840.dp
         val chromeInsets = if (isActiveTerminalScreen) {
             WindowInsets(0)
         } else {
@@ -749,10 +777,7 @@ private fun TermiVaultAppRoot(
                             }
                         }
 
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
+                        Spacer(Modifier.height(10.dp))
 
                         DrawerSectionLabel("WORKSPACE")
 
@@ -825,10 +850,7 @@ private fun TermiVaultAppRoot(
                             )
                         }
 
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
+                        Spacer(Modifier.height(14.dp))
 
                         DrawerSectionLabel("ADVANCED")
 
@@ -855,10 +877,7 @@ private fun TermiVaultAppRoot(
                         }
 
                         if ((prefs.biometricLockEnabled && deviceSupportsAuth) || prefs.appPinHash.isNotBlank()) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
+                            Spacer(Modifier.height(14.dp))
                             NavigationDrawerItem(
                                 selected = false,
                                 onClick = {
@@ -959,14 +978,17 @@ private fun TermiVaultAppRoot(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .predictiveBack(overlayBackProgress.value)
                         ) {
                             MainBodyContent(
                                 isSftpOverlayOpen = isSftpOverlayOpen,
                                 isMonitorOverlayOpen = isMonitorOverlayOpen,
                                 monitorDetailHost = monitorDetailHost,
+                                allHosts = hosts,
                                 destination = currentDestination,
                                 viewModel = viewModel,
                                 isExpandedScreen = true,
+                                isDualPaneExpanded = isDualPaneExpanded,
                                 deviceSupportsAuth = deviceSupportsAuth,
                                 isTerminalFullscreen = isTerminalFullscreen,
                                 onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -999,20 +1021,15 @@ private fun TermiVaultAppRoot(
                         AnimatedVisibility(
                             visible = !isActiveTerminalScreen && !isSftpOverlayOpen && !isMonitorOverlayOpen,
                             enter = slideInVertically(
-                                spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium)
+                                TermiVaultMotion.spatialFast()
                             ) { it } + fadeIn(tween(180)),
                             exit = slideOutVertically(tween(150)) { it } + fadeOut(tween(120))
                         ) {
-                            Column {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                    thickness = 0.5.dp
-                                )
-                                NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    tonalElevation = 0.dp,
-                                    windowInsets = WindowInsets.navigationBars
-                                ) {
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets.navigationBars
+                            ) {
                                     MainDestination.entries.forEach { dest ->
                                         val selected = currentDestination == dest
                                         NavigationBarItem(
@@ -1056,7 +1073,6 @@ private fun TermiVaultAppRoot(
                                             modifier = Modifier.testTag("nav_${dest.route}")
                                         )
                                     }
-                                }
                             }
                         }
                     }
@@ -1066,14 +1082,17 @@ private fun TermiVaultAppRoot(
                             .fillMaxSize()
                             .padding(innerPadding)
                             .consumeWindowInsets(innerPadding)
+                            .predictiveBack(overlayBackProgress.value)
                     ) {
                         MainBodyContent(
                             isSftpOverlayOpen = isSftpOverlayOpen,
                             isMonitorOverlayOpen = isMonitorOverlayOpen,
                             monitorDetailHost = monitorDetailHost,
+                            allHosts = hosts,
                             destination = currentDestination,
                             viewModel = viewModel,
                             isExpandedScreen = false,
+                            isDualPaneExpanded = false,
                             deviceSupportsAuth = deviceSupportsAuth,
                             isTerminalFullscreen = isTerminalFullscreen,
                             onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -1271,9 +1290,11 @@ private fun MainBodyContent(
     isSftpOverlayOpen: Boolean,
     isMonitorOverlayOpen: Boolean,
     monitorDetailHost: HostEntity?,
+    allHosts: List<HostEntity>,
     destination: MainDestination,
     viewModel: TermiVaultViewModel,
     isExpandedScreen: Boolean,
+    isDualPaneExpanded: Boolean,
     deviceSupportsAuth: Boolean,
     isTerminalFullscreen: Boolean,
     onOpenDrawer: () -> Unit,
@@ -1288,6 +1309,7 @@ private fun MainBodyContent(
 ) {
     val reducedMotion = rememberReducedMotion()
     val stage: MainViewStage = when {
+        isMonitorOverlayOpen && isDualPaneExpanded -> MainViewStage.Monitor
         isMonitorOverlayOpen && monitorDetailHost != null -> MainViewStage.MonitorDetail(monitorDetailHost.id)
         isMonitorOverlayOpen -> MainViewStage.Monitor
         isSftpOverlayOpen -> MainViewStage.Sftp
@@ -1300,14 +1322,8 @@ private fun MainBodyContent(
             if (reducedMotion) {
                 fadeIn(tween(140)) togetherWith fadeOut(tween(110))
             } else {
-                val springSpatial = spring<androidx.compose.ui.unit.IntOffset>(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-                val springScale = spring<Float>(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMedium
-                )
+                val springSpatial = TermiVaultMotion.spatialDefault<androidx.compose.ui.unit.IntOffset>(standard = true)
+                val springScale = TermiVaultMotion.spatialFast<Float>(standard = true)
                 when {
                     initialState is MainViewStage.Tab && targetState is MainViewStage.Tab -> {
                         val forward = (targetState as MainViewStage.Tab).destination.ordinal >
@@ -1386,19 +1402,93 @@ private fun MainBodyContent(
                     )
                 }
             }
-            MainViewStage.Monitor -> ServerMonitorScreen(
-                viewModel = viewModel,
-                onBack = onCloseMonitor,
-                onOpenHostDetail = onOpenMonitorDetail,
-                onOpenSsh = { host ->
-                    viewModel.connectHost(host, forceNewTab = false)
-                    onOpenTerminalFullscreen()
-                },
-                onOpenSftp = { host ->
-                    viewModel.openSftpForHost(host)
-                    onOpenSftp()
+            MainViewStage.Monitor -> {
+                if (isDualPaneExpanded) {
+                    val sshHosts = remember(allHosts) {
+                        allHosts.filter {
+                            it.protocol == ConnectionProtocol.SSH.name ||
+                                it.protocol == ConnectionProtocol.RESILIENT_SSH.name
+                        }
+                    }
+                    val activeDetailHost = monitorDetailHost ?: sshHosts.firstOrNull()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(390.dp)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            ServerMonitorScreen(
+                                viewModel = viewModel,
+                                onBack = onCloseMonitor,
+                                onOpenHostDetail = onOpenMonitorDetail,
+                                onOpenSsh = { host ->
+                                    viewModel.connectHost(host, forceNewTab = false)
+                                    onOpenTerminalFullscreen()
+                                },
+                                onOpenSftp = { host ->
+                                    viewModel.openSftpForHost(host)
+                                    onOpenSftp()
+                                }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        ) {
+                            if (activeDetailHost != null) {
+                                ServerDetailScreen(
+                                    host = activeDetailHost,
+                                    viewModel = viewModel,
+                                    onBack = onCloseMonitor,
+                                    onOpenSsh = { h ->
+                                        viewModel.connectHost(h, forceNewTab = false)
+                                        onOpenTerminalFullscreen()
+                                    },
+                                    onOpenSftp = { h ->
+                                        viewModel.openSftpForHost(h)
+                                        onOpenSftp()
+                                    },
+                                    onOpenSnippets = {
+                                        viewModel.selectCategory(VaultCategory.SNIPPETS)
+                                        onCloseMonitor()
+                                    }
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Select a server to inspect live telemetry",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ServerMonitorScreen(
+                        viewModel = viewModel,
+                        onBack = onCloseMonitor,
+                        onOpenHostDetail = onOpenMonitorDetail,
+                        onOpenSsh = { host ->
+                            viewModel.connectHost(host, forceNewTab = false)
+                            onOpenTerminalFullscreen()
+                        },
+                        onOpenSftp = { host ->
+                            viewModel.openSftpForHost(host)
+                            onOpenSftp()
+                        }
+                    )
                 }
-            )
+            }
             MainViewStage.Sftp -> SftpScreen(
                 viewModel = viewModel,
                 onBack = onCloseSftp,

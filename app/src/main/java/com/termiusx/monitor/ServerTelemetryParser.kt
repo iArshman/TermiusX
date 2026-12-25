@@ -24,7 +24,10 @@ object ServerTelemetryParser {
         "cat /proc/diskstats 2>/dev/null || echo ''",
         "cat /proc/net/dev 2>/dev/null || echo ''",
         "for z in /sys/class/thermal/thermal_zone*; do [ -r \"\$z/temp\" ] && echo \"\$(cat \$z/type 2>/dev/null || basename \$z):\$(cat \$z/temp 2>/dev/null)\"; done 2>/dev/null || echo ''",
-        "grep -m1 'model name' /proc/cpuinfo 2>/dev/null || grep -m1 'Model' /proc/cpuinfo 2>/dev/null || echo ''"
+        "grep -m1 'model name' /proc/cpuinfo 2>/dev/null || grep -m1 'Model' /proc/cpuinfo 2>/dev/null || echo ''",
+        "awk 'NR>1{print \$4}' /proc/net/tcp /proc/net/tcp6 2>/dev/null || echo ''",
+        "cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || grep -m1 'cpu MHz' /proc/cpuinfo 2>/dev/null || echo ''",
+        "[ ! -r /proc/meminfo ] && (echo \"SYS:\$(uname -s 2>/dev/null)\"; echo \"MEM:\$(sysctl -n hw.memsize 2>/dev/null || sysctl -n hw.physmem 2>/dev/null)\"; echo \"LOAD:\$(sysctl -n vm.loadavg 2>/dev/null)\"; echo \"OS:\$(sw_vers -productName 2>/dev/null) \$(sw_vers -productVersion 2>/dev/null)\") || echo ''"
     ).joinToString("; echo '$SEPARATOR'; ")
 
     data class ParseResult(
@@ -76,6 +79,44 @@ object ServerTelemetryParser {
         val totalTxBps = netStats.sumOf { it.txSpeedBytesPerSec }
 
         val temps = parseThermalZones(part(10))
+        val tcpConnections = parseTcpConnections(part(12))
+        val cpuFreqMhz = parseCpuFreqMhz(part(13))
+
+        var effectiveOsName = osName
+        var effectiveMem = memMetrics
+        var effectiveLoad1 = load1
+        var effectiveLoad5 = load5
+        var effectiveLoad15 = load15
+
+        val bsdPart = part(14)
+        if (bsdPart.isNotBlank()) {
+            val bsdMap = bsdPart.lineSequence()
+                .mapNotNull { line ->
+                    val idx = line.indexOf(':')
+                    if (idx > 0) line.substring(0, idx).trim() to line.substring(idx + 1).trim() else null
+                }
+                .toMap()
+            if (effectiveOsName.isBlank()) {
+                val swOs = bsdMap["OS"].orEmpty().trim()
+                val sysName = bsdMap["SYS"].orEmpty().trim()
+                effectiveOsName = swOs.ifBlank { sysName }
+            }
+            if (effectiveMem.totalBytes == 0L) {
+                val memTotal = bsdMap["MEM"]?.toLongOrNull() ?: 0L
+                if (memTotal > 0L) {
+                    effectiveMem = effectiveMem.copy(totalBytes = memTotal)
+                }
+            }
+            if (effectiveLoad1 == 0f && effectiveLoad5 == 0f && effectiveLoad15 == 0f) {
+                val loadRaw = bsdMap["LOAD"].orEmpty().replace("{", "").replace("}", "").replace(",", " ").trim()
+                if (loadRaw.isNotBlank()) {
+                    val (l1, l5, l15) = parseLoadAvg(loadRaw)
+                    effectiveLoad1 = l1
+                    effectiveLoad5 = l5
+                    effectiveLoad15 = l15
+                }
+            }
+        }
 
         val nextCpuHistory = appendHistory(previousSnapshot?.cpuHistory, cpuMetrics.totalPercent)
         val nextRxHistory = appendHistory(previousSnapshot?.netRxHistory, totalRxBps.toFloat())
@@ -83,21 +124,23 @@ object ServerTelemetryParser {
 
         val snapshot = ServerSnapshot(
             hostname = hostname,
-            osName = osName,
+            osName = effectiveOsName,
             kernel = kernel,
             arch = arch,
             uptimeSeconds = uptimeSec,
-            load1 = load1,
-            load5 = load5,
-            load15 = load15,
+            load1 = effectiveLoad1,
+            load5 = effectiveLoad5,
+            load15 = effectiveLoad15,
             cpu = cpuMetrics,
-            memory = memMetrics,
+            memory = effectiveMem,
             disks = disks,
             diskIo = diskIo,
             netInterfaces = netStats,
             totalRxBytesPerSec = totalRxBps,
             totalTxBytesPerSec = totalTxBps,
             temps = temps,
+            tcpConnections = tcpConnections,
+            cpuFreqMhz = cpuFreqMhz,
             cpuHistory = nextCpuHistory,
             netRxHistory = nextRxHistory,
             netTxHistory = nextTxHistory,
@@ -418,6 +461,52 @@ object ServerTelemetryParser {
         return list.sortedByDescending { it.celsius }
     }
 
+    internal fun parseTcpConnections(raw: String): TcpConnStats {
+        if (raw.isBlank()) return TcpConnStats()
+        var established = 0
+        var timeWait = 0
+        var listen = 0
+        var total = 0
+        for (line in raw.lineSequence()) {
+            val code = line.trim().uppercase(Locale.US)
+            if (code.length != 2 || !code.all { it in '0'..'9' || it in 'A'..'F' }) continue
+            total++
+            when (code) {
+                "01" -> established++
+                "06" -> timeWait++
+                "0A" -> listen++
+            }
+        }
+        return TcpConnStats(
+            established = established,
+            timeWait = timeWait,
+            listen = listen,
+            total = total
+        )
+    }
+
+    internal fun parseCpuFreqMhz(raw: String): Float? {
+        val line = raw.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        if (line.contains(':')) {
+            // /proc/cpuinfo format: "cpu MHz : 2400.000"
+            val mhz = line.substringAfter(':').trim().split(Regex("\\s+")).firstOrNull()?.toFloatOrNull()
+            return mhz?.takeIf { it > 0f }
+        }
+        // sysfs scaling_cur_freq is in kHz (e.g. 2400000)
+        val num = line.split(Regex("\\s+")).firstOrNull()?.toFloatOrNull() ?: return null
+        if (num <= 0f) return null
+        return if (num > 20_000f) num / 1000f else num
+    }
+
+    fun formatCpuFreq(mhz: Float): String {
+        val loc = Locale.getDefault()
+        return if (mhz >= 1000f) {
+            String.format(loc, "%.2f GHz", mhz / 1000f)
+        } else {
+            String.format(loc, "%.0f MHz", mhz)
+        }
+    }
+
     fun formatUptime(uptimeSeconds: Long): String {
         if (uptimeSeconds <= 0L) return "-"
         val days = uptimeSeconds / 86_400L
@@ -433,16 +522,17 @@ object ServerTelemetryParser {
     fun formatSpeedBps(bytesPerSec: Long): String {
         if (bytesPerSec <= 0L) return "0 B/s"
         if (bytesPerSec < 1024L) return "$bytesPerSec B/s"
+        val loc = Locale.getDefault()
         val kb = bytesPerSec / 1024.0
-        if (kb < 1024.0) return String.format(Locale.US, "%.1f KB/s", kb)
+        if (kb < 1024.0) return String.format(loc, "%.1f KB/s", kb)
         val mb = kb / 1024.0
-        if (mb < 1024.0) return String.format(Locale.US, "%.1f MB/s", mb)
-        return String.format(Locale.US, "%.2f GB/s", mb / 1024.0)
+        if (mb < 1024.0) return String.format(loc, "%.1f MB/s", mb)
+        return String.format(loc, "%.2f GB/s", mb / 1024.0)
     }
 
     fun formatPercent(value: Float): String =
-        String.format(Locale.US, "%.0f%%", value.coerceIn(0f, 100f))
+        String.format(Locale.getDefault(), "%.0f%%", value.coerceIn(0f, 100f))
 
     fun formatCelsius(celsius: Float): String =
-        String.format(Locale.US, "%.0f°C", celsius)
+        String.format(Locale.getDefault(), "%.0f°C", celsius)
 }

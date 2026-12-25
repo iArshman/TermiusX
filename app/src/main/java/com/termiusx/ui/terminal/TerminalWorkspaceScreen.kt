@@ -71,8 +71,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -94,6 +96,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -162,6 +165,7 @@ fun TerminalWorkspaceScreen(
     val keychain by viewModel.keychain.collectAsStateWithLifecycle()
     val snippets by viewModel.snippets.collectAsStateWithLifecycle()
     val commandHistory by viewModel.sessionManager.commandHistory.collectAsStateWithLifecycle()
+    val monitorStates by viewModel.sessionManager.serverMonitor.states.collectAsStateWithLifecycle()
 
     val extras = TermiVaultThemeExtras
     val context = LocalContext.current
@@ -172,6 +176,7 @@ fun TerminalWorkspaceScreen(
     var ctrlState by remember { mutableStateOf(ModifierKeyState.OFF) }
     var altState by remember { mutableStateOf(ModifierKeyState.OFF) }
     var showToolsSheet by remember { mutableStateOf(false) }
+    var showTmuxSheet by remember { mutableStateOf(false) }
     var showSnippetsSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
@@ -704,7 +709,11 @@ fun TerminalWorkspaceScreen(
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = activeScheme.cursor,
-                                contentColor = if (activeScheme.cursor.luminance() > 0.5f) Color(0xFF0A0F14) else Color.White
+                                contentColor = if (activeScheme.cursor.luminance() > 0.5f) {
+                                    TermiVaultThemeExtras.inkOnLightAccent
+                                } else {
+                                    TermiVaultThemeExtras.inkOnDarkAccent
+                                }
                             ),
                             shape = CircleShape,
                             modifier = Modifier.testTag("btn_banner_reconnect")
@@ -796,16 +805,50 @@ fun TerminalWorkspaceScreen(
                     }
                 )
 
-                // Full handshake sheet ONLY for first-time connections & errors.
-                // Returning hosts connect cleanly via the animated icon badge on Hosts & the bottom tab bar.
+                // OSC 9;4 command progress indicator bar along the top edge of the terminal viewport
+                if (activeTab.progressState != 0) {
+                    val progressColor = when (activeTab.progressState) {
+                        2 -> MaterialTheme.colorScheme.error
+                        4 -> extras.statusConnecting
+                        else -> activeScheme.cursor
+                    }
+                    if (activeTab.progressState == 3) {
+                        LinearProgressIndicator(
+                            color = progressColor,
+                            trackColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .align(Alignment.TopCenter)
+                                .testTag("term_osc_progress_indeterminate")
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { (activeTab.progressPercent / 100f).coerceIn(0f, 1f) },
+                            color = progressColor,
+                            trackColor = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .align(Alignment.TopCenter)
+                                .testTag("term_osc_progress_bar")
+                        )
+                    }
+                }
+
+                // In-terminal handshake overlay for ALL remote connecting/reconnecting/error tabs,
+                // with 1-tap minimize pill while connecting so user can inspect output or switch tabs.
                 val isRemoteConnecting = (
                     activeTab.status == SessionStatus.CONNECTING ||
                         activeTab.status == SessionStatus.RECONNECTING
                     ) && activeTab.protocol != ConnectionProtocol.LOCAL
-                val showFullConnectionSheet = activeTab.status == SessionStatus.ERROR ||
-                    (isRemoteConnecting && activeTab.isFirstTimeConnection)
                 val linkedHost = activeTab.hostId?.let { hostById[it] }
                 val activeTabHostIcon = HostIconStyle.fromId(linkedHost?.osIcon)
+                var connectionCardMinimized by remember(activeTab.id, activeTab.status) {
+                    mutableStateOf(false)
+                }
+                val showFullConnectionSheet = activeTab.status == SessionStatus.ERROR ||
+                    (isRemoteConnecting && !connectionCardMinimized)
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showFullConnectionSheet,
@@ -818,10 +861,11 @@ fun TerminalWorkspaceScreen(
                         hostIcon = activeTabHostIcon,
                         accentColor = activeScheme.cursor,
                         canEditHost = linkedHost != null,
-                        canCollapse = false,
-                        onCollapse = {},
+                        canCollapse = activeTab.status != SessionStatus.ERROR,
+                        onCollapse = { connectionCardMinimized = true },
                         onCancel = { viewModel.sessionManager.closeTerminalTab(activeTab.id) },
                         onStartOver = {
+                            connectionCardMinimized = false
                             viewModel.sessionManager.reconnectTerminalTab(activeTab.id, prefs.defaultThemeId)
                         },
                         onEditHost = {
@@ -829,6 +873,43 @@ fun TerminalWorkspaceScreen(
                         }
                     )
                 }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isRemoteConnecting && connectionCardMinimized,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 10.dp, end = 10.dp)
+                ) {
+                    MinimizedConnectionPill(
+                        label = "${activeTab.status.label} ${activeTab.title}",
+                        accentColor = activeScheme.cursor,
+                        onExpand = { connectionCardMinimized = false },
+                        onCancel = { viewModel.sessionManager.closeTerminalTab(activeTab.id) }
+                    )
+                }
+            }
+
+            // Live 4-slot Telemetry Strip (CPU · RAM · NET · DSK) for connected SSH hosts
+            val activeLinkedHost = activeTab.hostId?.let { hostById[it] }
+            val canShowLiveMetrics = prefs.showTerminalMetricsBar &&
+                activeTab.status == SessionStatus.CONNECTED &&
+                activeLinkedHost != null &&
+                (activeTab.protocol == ConnectionProtocol.SSH || activeTab.protocol == ConnectionProtocol.RESILIENT_SSH)
+
+            if (canShowLiveMetrics && activeLinkedHost != null) {
+                DisposableEffect(activeLinkedHost.id, prefs.showTerminalMetricsBar) {
+                    viewModel.sessionManager.serverMonitor.startMonitoringSingleHost(activeLinkedHost)
+                    onDispose {
+                        viewModel.sessionManager.serverMonitor.stopPolling()
+                    }
+                }
+                TerminalMetricsBar(
+                    monitorState = monitorStates[activeLinkedHost.id],
+                    colorScheme = activeScheme,
+                    onRefresh = { viewModel.sessionManager.serverMonitor.refreshHost(activeLinkedHost) }
+                )
             }
 
             // Bottom Floating Session Bar: [<] [OS icon + session title + ×] [+] [⊞]
@@ -1150,6 +1231,30 @@ fun TerminalWorkspaceScreen(
                                     showToolsSheet = false
                                     onOpenSftpWorkspace()
                                 }
+                            }
+                        )
+                        if (activeTab.status == SessionStatus.CONNECTED) {
+                            add(
+                                TerminalToolAction(
+                                    icon = Icons.Filled.ViewQuilt,
+                                    label = "tmux",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    testTag = "btn_tools_tmux"
+                                ) {
+                                    showToolsSheet = false
+                                    showTmuxSheet = true
+                                }
+                            )
+                        }
+                        add(
+                            TerminalToolAction(
+                                icon = Icons.Filled.Speed,
+                                label = if (prefs.showTerminalMetricsBar) "Metrics On" else "Metrics Off",
+                                tint = if (prefs.showTerminalMetricsBar) extras.statusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
+                                testTag = "btn_tools_metrics_toggle"
+                            ) {
+                                viewModel.setShowTerminalMetricsBar(!prefs.showTerminalMetricsBar)
+                                showToolsSheet = false
                             }
                         )
                     }
@@ -1678,6 +1783,21 @@ fun TerminalWorkspaceScreen(
                 val payload = if (snip.runImmediately) "${renderedCommand.trimEnd()}\r" else renderedCommand
                 viewModel.sessionManager.broadcastToTerminals(ids, payload)
             }
+        )
+    }
+
+    if (showTmuxSheet && activeTab != null) {
+        TmuxSessionSheet(
+            hostLabel = activeTab.title,
+            onProbeSessions = { viewModel.sessionManager.probeTmuxSessions(activeTab.id) },
+            onKillSession = { name -> viewModel.sessionManager.killTmuxSession(activeTab.id, name) },
+            onSendCommand = { cmd ->
+                viewModel.sessionManager.sendToTerminal(activeTab.id, "$cmd\r", recordHistory = true)
+            },
+            onSendControlSeq = { seq ->
+                viewModel.sessionManager.sendToTerminal(activeTab.id, seq, recordHistory = false)
+            },
+            onDismiss = { showTmuxSheet = false }
         )
     }
 

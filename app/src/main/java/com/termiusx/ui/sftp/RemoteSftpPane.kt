@@ -91,6 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.termiusx.data.local.HostEntity
+import com.termiusx.ssh.FilePreviewEngine
+import com.termiusx.ssh.FilePreviewKind
 import com.termiusx.ssh.SftpArchiveHelper
 import com.termiusx.ssh.SftpFileItem
 import com.termiusx.ssh.SftpSortMode
@@ -148,6 +150,7 @@ fun RemoteSftpPane(
     var decompressOutputDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showManualSudoDialog by remember { mutableStateOf(false) }
     var editFileTarget by remember { mutableStateOf<Pair<SftpFileItem, String>?>(null) }
+    var previewFileTarget by remember { mutableStateOf<SftpFileItem?>(null) }
 
     val visibleFiles = remember(activeTab?.files, activeTab?.showHidden, searchQuery, sortMode, sortAscending, foldersFirst) {
         if (activeTab == null) emptyList()
@@ -249,6 +252,21 @@ fun RemoteSftpPane(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (activeTab.isScpFallback) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Text(
+                                text = "SCP",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
 
                     if (!compact) {
                         if (activeTab.canUseSudo) {
@@ -439,14 +457,41 @@ fun RemoteSftpPane(
                         }
                     }
                     activeTab.errorMessage != null -> {
-                        EmptyOrFilteredState(
-                            icon = Icons.Filled.Warning,
-                            title = "SFTP Error",
-                            subtitle = activeTab.errorMessage,
-                            actionLabel = "Retry",
-                            onAction = { viewModel.sessionManager.reconnectSftpTab(activeTab.id, viewModel.preferences.value.defaultThemeId) },
-                            modifier = Modifier.padding(bottom = 72.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 72.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            EmptyOrFilteredState(
+                                icon = Icons.Filled.Warning,
+                                title = if (activeTab.isScpFallback) "SCP Error" else "SFTP Error",
+                                subtitle = activeTab.errorMessage,
+                                actionLabel = "Retry",
+                                onAction = {
+                                    viewModel.sessionManager.reconnectSftpTab(
+                                        activeTab.id,
+                                        viewModel.preferences.value.defaultThemeId
+                                    )
+                                }
+                            )
+                            if (!activeTab.isScpFallback) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.setHostScpTransport(activeTab.hostId, true)
+                                        viewModel.sessionManager.reconnectSftpTab(
+                                            activeTab.id,
+                                            viewModel.preferences.value.defaultThemeId,
+                                            forceScpFallback = true
+                                        )
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Text("Switch to SCP Mode")
+                                }
+                            }
+                        }
                     }
                     visibleFiles.isEmpty() && activeTab.currentPath == "/" -> {
                         EmptyOrFilteredState(
@@ -562,10 +607,15 @@ fun RemoteSftpPane(
                                         } else if (item.isDirectory) {
                                             viewModel.sessionManager.navigateSftp(activeTab.id, item.fullPath)
                                         } else {
-                                            scope.launch {
-                                                viewModel.sessionManager.sftpReadText(activeTab.id, item.fullPath)
-                                                    .onSuccess { text -> editFileTarget = item to text }
-                                                    .onFailure { err -> viewModel.postMessage(err.message ?: "Preview failed") }
+                                            val kind = FilePreviewEngine.classifyFile(item.name, item.sizeBytes)
+                                            if (kind == FilePreviewKind.TEXT) {
+                                                scope.launch {
+                                                    viewModel.sessionManager.sftpReadText(activeTab.id, item.fullPath)
+                                                        .onSuccess { text -> editFileTarget = item to text }
+                                                        .onFailure { previewFileTarget = item }
+                                                }
+                                            } else {
+                                                previewFileTarget = item
                                             }
                                         }
                                     },
@@ -802,6 +852,31 @@ fun RemoteSftpPane(
             },
             onDismiss = { editFileTarget = null }
         )
+    }
+
+    previewFileTarget?.let { item ->
+        val tabId = activeTab?.id
+        if (tabId != null) {
+            SftpSmartPreviewDialog(
+                fileName = item.name,
+                filePath = item.fullPath,
+                fileSizeBytes = item.sizeBytes,
+                onLoadLocalFileForPreview = {
+                    viewModel.sessionManager.downloadRemoteFileToShareCache(tabId, item)
+                },
+                onReadChunk = { offset, maxBytes ->
+                    viewModel.sessionManager.sftpReadFileChunk(tabId, item.fullPath, offset, maxBytes)
+                },
+                onOpenInEditor = {
+                    scope.launch {
+                        viewModel.sessionManager.sftpReadText(tabId, item.fullPath)
+                            .onSuccess { text -> editFileTarget = item to text }
+                            .onFailure { err -> viewModel.postMessage(err.message ?: "Open failed") }
+                    }
+                },
+                onDismiss = { previewFileTarget = null }
+            )
+        }
     }
 }
 

@@ -400,7 +400,7 @@ private fun DockerContainerCard(
             ) {
                 InfoChip(container.statusText.ifBlank { container.state })
                 if (container.isRunning && container.cpuPercent >= 0f) {
-                    InfoChip("CPU ${String.format(Locale.US, "%.1f%%", container.cpuPercent)}")
+                    InfoChip("CPU ${String.format(Locale.getDefault(), "%.1f%%", container.cpuPercent)}")
                 }
                 if (container.isRunning && container.memUsageText.isNotBlank()) {
                     InfoChip("RAM ${container.memUsageText.substringBefore(" /")}")

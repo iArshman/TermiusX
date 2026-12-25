@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -16,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.termiusx.R
 import com.termiusx.terminal.SessionStatus
+import com.termiusx.ui.theme.ExpressiveHaptic
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TermiVaultThemeExtras
+import com.termiusx.ui.theme.rememberHaptics
+import com.termiusx.ui.theme.rememberPressMorphRadius
 import com.termiusx.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -129,10 +135,13 @@ fun ConfirmDestructiveDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val confirmInteraction = remember { MutableInteractionSource() }
+    val confirmRadius = rememberPressMorphRadius(confirmInteraction, restRadius = 24.dp, pressedRadius = 12.dp)
+    val haptic = rememberHaptics()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         icon = {
             Box(
                 modifier = Modifier
@@ -167,10 +176,12 @@ fun ConfirmDestructiveDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    haptic(ExpressiveHaptic.Confirm)
                     onConfirm()
                     onDismiss()
                 },
-                shape = CircleShape,
+                interactionSource = confirmInteraction,
+                shape = RoundedCornerShape(confirmRadius),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
@@ -185,6 +196,75 @@ fun ConfirmDestructiveDialog(
             }
         }
     )
+}
+
+/**
+ * Material 3 Expressive connected button group:
+ * 2dp separation between segments, large outer corners, small inner corners,
+ * and selected segment morphs smoothly to a full pill (CircleShape) via spatial spring.
+ */
+@Composable
+fun <T> ExpressiveSegmentedPillGroup(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = rememberReducedMotion()
+    val haptic = rememberHaptics()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { idx, item ->
+            val isSelected = item == selected
+            val interaction = remember { MutableInteractionSource() }
+            val startOuter = if (idx == 0) 24.dp else 6.dp
+            val endOuter = if (idx == options.lastIndex) 24.dp else 6.dp
+            val topStart by animateDpAsState(
+                targetValue = if (isSelected) 24.dp else startOuter,
+                animationSpec = if (reducedMotion) tween(0) else TermiVaultMotion.spatialFast(),
+                label = "seg_ts_$idx"
+            )
+            val topEnd by animateDpAsState(
+                targetValue = if (isSelected) 24.dp else endOuter,
+                animationSpec = if (reducedMotion) tween(0) else TermiVaultMotion.spatialFast(),
+                label = "seg_te_$idx"
+            )
+            val shape = RoundedCornerShape(
+                topStart = topStart,
+                bottomStart = topStart,
+                topEnd = topEnd,
+                bottomEnd = topEnd
+            )
+            Surface(
+                onClick = {
+                    if (!isSelected) {
+                        haptic(ExpressiveHaptic.Tick)
+                        onSelect(item)
+                    }
+                },
+                interactionSource = interaction,
+                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                shape = shape,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = labelOf(item),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -554,10 +634,13 @@ fun EmptyOrFilteredState(
             textAlign = TextAlign.Center
         )
         if (actionLabel != null && onAction != null) {
+            val ctaInteraction = remember { MutableInteractionSource() }
+            val ctaRadius = rememberPressMorphRadius(ctaInteraction, restRadius = 25.dp, pressedRadius = 12.dp)
             Spacer(Modifier.height(24.dp))
             Button(
                 onClick = onAction,
-                shape = CircleShape,
+                interactionSource = ctaInteraction,
+                shape = RoundedCornerShape(ctaRadius),
                 modifier = Modifier.height(50.dp)
             ) {
                 Text(
@@ -580,6 +663,12 @@ fun TerminalThemePreviewCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val cornerRadius = rememberPressMorphRadius(
+        interactionSource = interaction,
+        restRadius = if (selected) 20.dp else 14.dp,
+        pressedRadius = 10.dp
+    )
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -587,8 +676,9 @@ fun TerminalThemePreviewCard(
     ) {
         Surface(
             onClick = onClick,
+            interactionSource = interaction,
             color = scheme.background,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(cornerRadius),
             border = if (selected) {
                 androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
             } else {

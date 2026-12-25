@@ -49,7 +49,9 @@ data class TerminalTabState(
     val errorMessage: String? = null,
     val connectionSteps: List<String> = emptyList(),
     val connectedAt: Long = System.currentTimeMillis(),
-    val isFirstTimeConnection: Boolean = false
+    val isFirstTimeConnection: Boolean = false,
+    val progressState: Int = 0,
+    val progressPercent: Int = 0
 )
 
 data class SftpTabState(
@@ -67,6 +69,7 @@ data class SftpTabState(
     val sudoEnabled: Boolean = false,
     val canUseSudo: Boolean = true,
     val needsSudoPassword: Boolean = false,
+    val isScpFallback: Boolean = false,
     val errorMessage: String? = null
 )
 

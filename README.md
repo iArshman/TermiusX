@@ -10,8 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/irexanon/TermiusX/releases/latest">
-    <img src="https://img.shields.io/github/v/release/irexanon/TermiusX?style=for-the-badge&color=00E5FF&label=Download%20APK" alt="Latest Release APK" />
+  <a href="https://github.com/iArshman/TermiusX/releases/latest">
+    <img src="https://img.shields.io/github/v/release/iArshman/TermiusX?style=for-the-badge&color=00E5FF&label=Download%20APK" alt="Latest Release APK" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge" alt="GNU GPL v3.0" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/100%25%20Offline-Zero%20Cloud-7C4DFF?style=for-the-badge" alt="100% Offline" />
@@ -78,13 +81,18 @@ Most mobile SSH tools lock basic workflows behind subscriptions, accounts, or cl
 ## Getting Started
 
 ### Download Pre-Built APK
-Grab the latest signed release APK directly from the [GitHub Releases](https://github.com/irexanon/TermiusX/releases/latest) page and install it on any Android 7.0+ (API 24+) device.
+Grab the latest signed release APK directly from the [GitHub Releases](https://github.com/iArshman/TermiusX/releases/latest) page and install it on any Android 7.0+ (API 24+) device.
+
+**APK Signing Certificate (SHA-256)** — for Obtainium / F-Droid / manual verification:
+```text
+A1:58:7E:89:F3:B7:CD:33:12:09:DC:C8:79:23:50:EA:66:DC:B2:7B:F2:EC:B9:92:15:BB:D7:82:3D:E6:76:6E
+```
 
 ### Build from Source
 Requirements: **JDK 21** and **Android SDK**.
 
 ```bash
-git clone https://github.com/irexanon/TermiusX.git
+git clone https://github.com/iArshman/TermiusX.git
 cd TermiusX
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
@@ -99,6 +107,9 @@ The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 - **SSH / SFTP**: JSch (`com.github.mwiede:jsch`) + BouncyCastle (`bcprov-jdk18on`)
 - **Storage**: Room SQLite (versioned non-destructive migrations) + Jetpack DataStore + Android Keystore
 - **Concurrency**: Kotlin Coroutines & `StateFlow`
+
+## License
+TermiusX is free and open-source software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See the [LICENSE](LICENSE) file for full details.
 
 ---
 

@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -78,7 +79,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -90,7 +90,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.termiusx.R
 import com.termiusx.ui.TermiVaultViewModel
+import com.termiusx.ui.theme.ExpressiveHaptic
+import com.termiusx.ui.theme.TermiVaultMotion
 import com.termiusx.ui.theme.TermiVaultThemeExtras
+import com.termiusx.ui.theme.rememberHaptics
+import com.termiusx.ui.theme.rememberPressMorphRadius
 import com.termiusx.ui.theme.rememberReducedMotion
 
 private const val TOTAL_STEPS = 4
@@ -102,10 +106,10 @@ fun WelcomeOnboardingScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val view = LocalView.current
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val appName = stringResource(R.string.app_name)
     val reducedMotion = rememberReducedMotion()
+    val haptics = rememberHaptics()
     val workspace = viewModel.sessionManager.localWorkspace
     val extras = TermiVaultThemeExtras
 
@@ -174,14 +178,12 @@ fun WelcomeOnboardingScreen(
         storageGranted = workspace.hasFullStorageAccess() || results.values.all { it }
     }
 
-    fun tapHaptic() {
-        if (prefs.hapticFeedback) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
+    fun selectionHaptic() {
+        if (prefs.hapticFeedback) haptics(ExpressiveHaptic.Tick)
     }
 
     fun requestNotifications() {
-        tapHaptic()
+        selectionHaptic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -190,7 +192,7 @@ fun WelcomeOnboardingScreen(
     }
 
     fun requestStorageAccess() {
-        tapHaptic()
+        selectionHaptic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching { context.startActivity(workspace.createManageAllFilesIntent()) }
                 .onFailure {
@@ -207,7 +209,7 @@ fun WelcomeOnboardingScreen(
     }
 
     fun requestBatteryExemption() {
-        tapHaptic()
+        selectionHaptic()
         runCatching {
             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }.onFailure {
@@ -224,7 +226,6 @@ fun WelcomeOnboardingScreen(
 
     if (step > 0) {
         BackHandler {
-            tapHaptic()
             step = (step - 1).coerceAtLeast(0)
         }
     }
@@ -241,32 +242,20 @@ fun WelcomeOnboardingScreen(
     }
     val auraColor by animateColorAsState(
         targetValue = auraTargetColor,
-        animationSpec = tween(550),
+        animationSpec = if (reducedMotion) tween(0) else TermiVaultMotion.effectsSlow(),
         label = "aura_color"
-    )
-
-    val inf = rememberInfiniteTransition(label = "bg_drift")
-    val drift by inf.animateFloat(
-        initialValue = -14f,
-        targetValue = 14f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "bg_float"
-    )
-    val arrowNudge by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "arrow_nudge"
     )
 
     val ctaInteraction = remember { MutableInteractionSource() }
     val ctaPressed by ctaInteraction.collectIsPressedAsState()
+    val ctaCornerRadius = rememberPressMorphRadius(
+        interactionSource = ctaInteraction,
+        restRadius = 28.dp,
+        pressedRadius = 14.dp
+    )
     val ctaScale by animateFloatAsState(
-        targetValue = if (ctaPressed) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (ctaPressed && !reducedMotion) 0.97f else 1f,
+        animationSpec = TermiVaultMotion.spatialFast(),
         label = "cta_scale"
     )
 
@@ -275,11 +264,11 @@ fun WelcomeOnboardingScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Morphing atmospheric aurora background responding to wizard step
+            // Atmospheric aurora background responding smoothly to wizard step (no idle ambient loop)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                val dy = if (reducedMotion) 0f else drift * density
+                val dy = 0f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -335,7 +324,6 @@ fun WelcomeOnboardingScreen(
                         if (step > 0) {
                             IconButton(
                                 onClick = {
-                                    tapHaptic()
                                     step = (step - 1).coerceAtLeast(0)
                                 },
                                 modifier = Modifier.testTag("btn_onboarding_back")
@@ -388,7 +376,6 @@ fun WelcomeOnboardingScreen(
                         if (step < TOTAL_STEPS - 1) {
                             TextButton(
                                 onClick = {
-                                    tapHaptic()
                                     onFinish()
                                 },
                                 modifier = Modifier.testTag("btn_onboarding_skip")
@@ -443,7 +430,7 @@ fun WelcomeOnboardingScreen(
                                 0 -> OnboardingWelcomeStep(
                                     appName = appName,
                                     reducedMotion = reducedMotion,
-                                    onTapHaptic = ::tapHaptic
+                                    onTapHaptic = ::selectionHaptic
                                 )
                                 1 -> OnboardingUseCaseStep(
                                     selectedCases = selectedCases,
@@ -452,7 +439,7 @@ fun WelcomeOnboardingScreen(
                                     hapticFeedback = prefs.hapticFeedback,
                                     reducedMotion = reducedMotion,
                                     onToggleCase = { item ->
-                                        tapHaptic()
+                                        selectionHaptic()
                                         selectedCases = if (item in selectedCases && selectedCases.size > 1) {
                                             selectedCases - item
                                         } else {
@@ -460,11 +447,11 @@ fun WelcomeOnboardingScreen(
                                         }
                                     },
                                     onKeepScreenOnChange = {
-                                        tapHaptic()
+                                        selectionHaptic()
                                         viewModel.setKeepScreenOn(it)
                                     },
                                     onAutoReconnectChange = {
-                                        tapHaptic()
+                                        selectionHaptic()
                                         viewModel.setAutoReconnectOnNetworkChange(it)
                                     },
                                     onHapticChange = {
@@ -483,7 +470,7 @@ fun WelcomeOnboardingScreen(
                                     onRequestStorage = ::requestStorageAccess,
                                     onRequestBatteryOptimization = ::requestBatteryExemption,
                                     onToggleBiometric = {
-                                        tapHaptic()
+                                        selectionHaptic()
                                         viewModel.setBiometricLock(it)
                                     }
                                 )
@@ -503,7 +490,7 @@ fun WelcomeOnboardingScreen(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Bottom bouncy primary CTA
+                // Bottom expressive press-morphing primary CTA
                 val isFinalStep = step == TOTAL_STEPS - 1
                 val ctaLabel = when (step) {
                     0 -> "Let's Set Up"
@@ -518,20 +505,24 @@ fun WelcomeOnboardingScreen(
 
                 Button(
                     onClick = {
-                        tapHaptic()
-                        if (isFinalStep) onFinish() else step = (step + 1).coerceAtMost(TOTAL_STEPS - 1)
+                        if (isFinalStep) {
+                            if (prefs.hapticFeedback) haptics(ExpressiveHaptic.Confirm)
+                            onFinish()
+                        } else {
+                            step = (step + 1).coerceAtMost(TOTAL_STEPS - 1)
+                        }
                     },
                     interactionSource = ctaInteraction,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(ctaCornerRadius),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isFinalStep) extras.statusConnected else primaryColor,
+                        containerColor = primaryColor,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 520.dp)
                         .height(56.dp)
-                        .scale(if (reducedMotion) 1f else ctaScale)
+                        .scale(ctaScale)
                         .testTag(if (isFinalStep) "btn_onboarding_finish" else "btn_onboarding_next")
                 ) {
                     Text(
@@ -543,9 +534,7 @@ fun WelcomeOnboardingScreen(
                     Icon(
                         imageVector = if (isFinalStep) Icons.Filled.RocketLaunch else Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .offset(x = if (reducedMotion || isFinalStep) 0.dp else arrowNudge.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

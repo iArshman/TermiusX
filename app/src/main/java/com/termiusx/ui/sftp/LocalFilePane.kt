@@ -87,6 +87,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.termiusx.ssh.FilePreviewEngine
+import com.termiusx.ssh.FilePreviewKind
 import com.termiusx.ssh.LocalFileItem
 import com.termiusx.ssh.LocalWorkspaceManager
 import com.termiusx.ssh.SftpSortMode
@@ -161,6 +163,7 @@ fun LocalFilePane(
     var deleteTarget by remember { mutableStateOf<LocalFileItem?>(null) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<Pair<LocalFileItem, String>?>(null) }
+    var previewTarget by remember { mutableStateOf<LocalFileItem?>(null) }
 
     fun reload() {
         scope.launch {
@@ -732,10 +735,15 @@ fun LocalFilePane(
                                 } else if (item.isDirectory) {
                                     navigateTo(File(item.fullPath))
                                 } else {
-                                    scope.launch {
-                                        runCatching { workspace.readTextFile(File(item.fullPath)) }
-                                            .onSuccess { text -> editTarget = item to text }
-                                            .onFailure { err -> onPostMessage(err.message ?: "Cannot preview file") }
+                                    val kind = FilePreviewEngine.classifyFile(item.name, item.sizeBytes)
+                                    if (kind == FilePreviewKind.TEXT) {
+                                        scope.launch {
+                                            runCatching { workspace.readTextFile(File(item.fullPath)) }
+                                                .onSuccess { text -> editTarget = item to text }
+                                                .onFailure { previewTarget = item }
+                                        }
+                                    } else {
+                                        previewTarget = item
                                     }
                                 }
                             },
@@ -875,6 +883,31 @@ fun LocalFilePane(
                 }
             },
             onDismiss = { editTarget = null }
+        )
+    }
+
+    previewTarget?.let { item ->
+        val localFile = remember(item.fullPath) { File(item.fullPath) }
+        SftpSmartPreviewDialog(
+            fileName = item.name,
+            filePath = item.fullPath,
+            fileSizeBytes = item.sizeBytes,
+            onLoadLocalFileForPreview = { Result.success(localFile) },
+            onReadChunk = { offset, maxBytes ->
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        FilePreviewEngine.readLocalChunk(localFile, offset, maxBytes)
+                    }
+                }
+            },
+            onOpenInEditor = {
+                scope.launch {
+                    runCatching { workspace.readTextFile(localFile) }
+                        .onSuccess { text -> editTarget = item to text }
+                        .onFailure { err -> onPostMessage(err.message ?: "Open failed") }
+                }
+            },
+            onDismiss = { previewTarget = null }
         )
     }
 }

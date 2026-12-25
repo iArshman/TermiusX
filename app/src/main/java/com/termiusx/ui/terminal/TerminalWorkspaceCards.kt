@@ -168,8 +168,7 @@ internal fun ConnectionStatusOverlayCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        tonalElevation = 6.dp,
-        shadowElevation = 12.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("connection_status_sheet")
@@ -397,10 +396,10 @@ internal fun CompactConnectingPill(
 
     Surface(
         onClick = onExpandDetails,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shape = MaterialTheme.shapes.extraLarge,
         border = BorderStroke(1.dp, extras.statusConnecting.copy(alpha = 0.35f)),
-        shadowElevation = 8.dp,
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 520.dp)
@@ -493,15 +492,15 @@ internal fun ActiveConnectionPreviewCard(
     }
 
     val cardBg = previewScheme.background
-    val footerBg = lerp(previewScheme.background, Color(0xFF1F2438), 0.78f)
-    val iconBoxBg = lerp(footerBg, Color.White, 0.08f)
-    val closeBoxBg = lerp(footerBg, Color.White, 0.10f)
+    val footerBg = lerp(previewScheme.background, extras.terminalPreviewFooterTint, 0.78f)
+    val iconBoxBg = lerp(footerBg, extras.inkOnDarkAccent, 0.08f)
+    val closeBoxBg = lerp(footerBg, extras.inkOnDarkAccent, 0.10f)
 
     Surface(
         onClick = onOpen,
         color = cardBg,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("active_session_card_${tab.id}")
