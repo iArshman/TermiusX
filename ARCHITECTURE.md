@@ -74,7 +74,7 @@ Do **not** break these rules during future refactors or feature work:
 
 - **Full Local File Manager Access:** Keep `MANAGE_EXTERNAL_STORAGE` in `AndroidManifest.xml` and `LocalWorkspaceManager` intact.
 - **Database Schema Safety:** `AppDatabase` has `exportSchema = true` with versioned JSON snapshots under `app/schemas/com.termiusx.data.local.AppDatabase/`. Every schema bump **must** add a real `Migration` and a migration test in `SecurityAndReliabilityAuditTest.kt`.
-- **Package & Namespace:** Always use `com.termiusx` across source, tests, schemas, ProGuard rules, and `shortcuts.xml`.
+- **Package & Namespace:** Use `applicationId = com.termiusx.app` (and in `shortcuts.xml`) with Kotlin/Gradle namespace `com.termiusx` across source, tests, schemas, and ProGuard rules.
 - **Build & Signing Safety:** Never modify `signingConfigs`, `buildTypes` signing assignments, `debug.keystore`, or SDK levels (`minSdk = 24`, `targetSdk = 36`, `compileSdk = 36`).
 - **Accessibility & Testing Hooks:** Preserve `Modifier.testTag(...)`, `contentDescription`, `48.dp` minimum touch targets, and `MaterialTheme.colorScheme` tokens (no hardcoded hex strings in Composables).
 - **Security Baselines:**

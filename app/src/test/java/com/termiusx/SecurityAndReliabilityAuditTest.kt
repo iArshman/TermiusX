@@ -104,7 +104,7 @@ class SecurityAndReliabilityAuditTest {
         val emulator = TerminalEmulator(initialCols = 80, initialRows = 24)
         // Malicious OSC 8 links must be stripped
         val unsafeUrls = listOf(
-            "file:///data/data/com.aistudio.termivault.kqrxmz/files/datastore/termivault_prefs.preferences_pb",
+            "file:///data/data/com.termiusx.app/files/datastore/termivault_prefs.preferences_pb",
             "intent://scan/#Intent;scheme=zxing;end",
             "javascript:alert(1)",
             "tel:+15551234567",

@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -130,16 +128,6 @@ fun ServerMonitorScreen(
     }
     val onlineStates = remember(hostStates) {
         hostStates.filter { it.status == ServerConnStatus.ONLINE && it.snapshot != null }
-    }
-    val avgCpu = remember(onlineStates) {
-        if (onlineStates.isEmpty()) 0f
-        else onlineStates.mapNotNull { it.snapshot?.cpu?.totalPercent }.average().toFloat()
-    }
-    val totalRx = remember(onlineStates) {
-        onlineStates.sumOf { it.snapshot?.totalRxBytesPerSec ?: 0L }
-    }
-    val totalTx = remember(onlineStates) {
-        onlineStates.sumOf { it.snapshot?.totalTxBytesPerSec ?: 0L }
     }
 
     Box(
@@ -318,20 +306,6 @@ fun ServerMonitorScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Summary Strip Header
-                    item(
-                        key = "__summary__",
-                        span = { GridItemSpan(maxLineSpan) }
-                    ) {
-                        MonitorSummaryStrip(
-                            onlineCount = onlineStates.size,
-                            totalCount = sshHosts.size,
-                            avgCpu = avgCpu,
-                            totalRxBps = totalRx,
-                            totalTxBps = totalTx
-                        )
-                    }
-
                     items(hostStates, key = { it.host.id }) { state ->
                         val wolCfg = prefs.wolConfigs[state.host.id]
                         Box(
@@ -377,103 +351,6 @@ fun ServerMonitorScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
         )
-    }
-}
-
-@Composable
-private fun MonitorSummaryStrip(
-    onlineCount: Int,
-    totalCount: Int,
-    avgCpu: Float,
-    totalRxBps: Long,
-    totalTxBps: Long
-) {
-    val extras = TermiVaultThemeExtras
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        SummaryStatPill(
-            label = "Online",
-            value = "$onlineCount / $totalCount",
-            accent = if (onlineCount > 0) extras.statusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-        SummaryStatPill(
-            label = "Avg CPU",
-            value = if (onlineCount > 0) ServerTelemetryParser.formatPercent(avgCpu) else "--",
-            accent = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-        SummaryStatPill(
-            label = "Traffic",
-            value = if (onlineCount > 0) "↓${ServerTelemetryParser.formatSpeedBps(totalRxBps)}" else "--",
-            secondaryValue = if (onlineCount > 0) "↑${ServerTelemetryParser.formatSpeedBps(totalTxBps)}" else null,
-            accent = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-    }
-}
-
-@Composable
-private fun SummaryStatPill(
-    label: String,
-    value: String,
-    accent: androidx.compose.ui.graphics.Color,
-    secondaryValue: String? = null,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                letterSpacing = 0.6.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = value,
-                    fontFamily = JetBrainsMonoFamily,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!secondaryValue.isNullOrBlank()) {
-                    Text(
-                        text = secondaryValue,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(14.dp))
-                }
-            }
-        }
     }
 }
 

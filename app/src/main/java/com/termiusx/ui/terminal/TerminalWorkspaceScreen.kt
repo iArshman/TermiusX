@@ -71,7 +71,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ViewQuilt
@@ -96,7 +95,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -165,7 +163,6 @@ fun TerminalWorkspaceScreen(
     val keychain by viewModel.keychain.collectAsStateWithLifecycle()
     val snippets by viewModel.snippets.collectAsStateWithLifecycle()
     val commandHistory by viewModel.sessionManager.commandHistory.collectAsStateWithLifecycle()
-    val monitorStates by viewModel.sessionManager.serverMonitor.states.collectAsStateWithLifecycle()
 
     val extras = TermiVaultThemeExtras
     val context = LocalContext.current
@@ -836,8 +833,8 @@ fun TerminalWorkspaceScreen(
                     }
                 }
 
-                // In-terminal handshake overlay for ALL remote connecting/reconnecting/error tabs,
-                // with 1-tap minimize pill while connecting so user can inspect output or switch tabs.
+                // Full handshake banner only for first-time server connections or errors;
+                // returning/known hosts and minimized connections show CompactConnectingPill with the animated badge.
                 val isRemoteConnecting = (
                     activeTab.status == SessionStatus.CONNECTING ||
                         activeTab.status == SessionStatus.RECONNECTING
@@ -847,8 +844,11 @@ fun TerminalWorkspaceScreen(
                 var connectionCardMinimized by remember(activeTab.id, activeTab.status) {
                     mutableStateOf(false)
                 }
+                var forceExpandConnectionSheet by remember(activeTab.id, activeTab.status) {
+                    mutableStateOf(false)
+                }
                 val showFullConnectionSheet = activeTab.status == SessionStatus.ERROR ||
-                    (isRemoteConnecting && !connectionCardMinimized)
+                    (isRemoteConnecting && ((activeTab.isFirstTimeConnection && !connectionCardMinimized) || forceExpandConnectionSheet))
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showFullConnectionSheet,
@@ -862,10 +862,14 @@ fun TerminalWorkspaceScreen(
                         accentColor = activeScheme.cursor,
                         canEditHost = linkedHost != null,
                         canCollapse = activeTab.status != SessionStatus.ERROR,
-                        onCollapse = { connectionCardMinimized = true },
+                        onCollapse = {
+                            connectionCardMinimized = true
+                            forceExpandConnectionSheet = false
+                        },
                         onCancel = { viewModel.sessionManager.closeTerminalTab(activeTab.id) },
                         onStartOver = {
                             connectionCardMinimized = false
+                            forceExpandConnectionSheet = activeTab.isFirstTimeConnection
                             viewModel.sessionManager.reconnectTerminalTab(activeTab.id, prefs.defaultThemeId)
                         },
                         onEditHost = {
@@ -875,41 +879,23 @@ fun TerminalWorkspaceScreen(
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = isRemoteConnecting && connectionCardMinimized,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                    visible = isRemoteConnecting && !showFullConnectionSheet,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 10.dp, end = 10.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
-                    MinimizedConnectionPill(
-                        label = "${activeTab.status.label} ${activeTab.title}",
-                        accentColor = activeScheme.cursor,
-                        onExpand = { connectionCardMinimized = false },
+                    CompactConnectingPill(
+                        tab = activeTab,
+                        hostIcon = activeTabHostIcon,
+                        onExpandDetails = {
+                            connectionCardMinimized = false
+                            forceExpandConnectionSheet = true
+                        },
                         onCancel = { viewModel.sessionManager.closeTerminalTab(activeTab.id) }
                     )
                 }
-            }
-
-            // Live 4-slot Telemetry Strip (CPU · RAM · NET · DSK) for connected SSH hosts
-            val activeLinkedHost = activeTab.hostId?.let { hostById[it] }
-            val canShowLiveMetrics = prefs.showTerminalMetricsBar &&
-                activeTab.status == SessionStatus.CONNECTED &&
-                activeLinkedHost != null &&
-                (activeTab.protocol == ConnectionProtocol.SSH || activeTab.protocol == ConnectionProtocol.RESILIENT_SSH)
-
-            if (canShowLiveMetrics && activeLinkedHost != null) {
-                DisposableEffect(activeLinkedHost.id, prefs.showTerminalMetricsBar) {
-                    viewModel.sessionManager.serverMonitor.startMonitoringSingleHost(activeLinkedHost)
-                    onDispose {
-                        viewModel.sessionManager.serverMonitor.stopPolling()
-                    }
-                }
-                TerminalMetricsBar(
-                    monitorState = monitorStates[activeLinkedHost.id],
-                    colorScheme = activeScheme,
-                    onRefresh = { viewModel.sessionManager.serverMonitor.refreshHost(activeLinkedHost) }
-                )
             }
 
             // Bottom Floating Session Bar: [<] [OS icon + session title + ×] [+] [⊞]
@@ -1246,17 +1232,6 @@ fun TerminalWorkspaceScreen(
                                 }
                             )
                         }
-                        add(
-                            TerminalToolAction(
-                                icon = Icons.Filled.Speed,
-                                label = if (prefs.showTerminalMetricsBar) "Metrics On" else "Metrics Off",
-                                tint = if (prefs.showTerminalMetricsBar) extras.statusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
-                                testTag = "btn_tools_metrics_toggle"
-                            ) {
-                                viewModel.setShowTerminalMetricsBar(!prefs.showTerminalMetricsBar)
-                                showToolsSheet = false
-                            }
-                        )
                     }
                     add(
                         TerminalToolAction(

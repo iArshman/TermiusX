@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/shortcut_quick_connect_long">
         <intent
             android:action="com.termiusx.action.QUICK_CONNECT"
-            android:targetPackage="com.aistudio.termivault.kqrxmz"
+            android:targetPackage="com.termiusx.app"
             android:targetClass="com.termiusx.MainActivity" />
     </shortcut>
     <shortcut
@@ -19,7 +19,7 @@
         android:shortcutLongLabel="@string/shortcut_local_shell_long">
         <intent
             android:action="com.termiusx.action.LOCAL_SHELL"
-            android:targetPackage="com.aistudio.termivault.kqrxmz"
+            android:targetPackage="com.termiusx.app"
             android:targetClass="com.termiusx.MainActivity" />
     </shortcut>
 </shortcuts>

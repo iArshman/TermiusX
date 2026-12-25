@@ -493,7 +493,6 @@ internal fun ActiveConnectionPreviewCard(
 
     val cardBg = previewScheme.background
     val footerBg = lerp(previewScheme.background, extras.terminalPreviewFooterTint, 0.78f)
-    val iconBoxBg = lerp(footerBg, extras.inkOnDarkAccent, 0.08f)
     val closeBoxBg = lerp(footerBg, extras.inkOnDarkAccent, 0.10f)
 
     Surface(
@@ -568,7 +567,7 @@ internal fun ActiveConnectionPreviewCard(
                 }
             }
 
-            // Bottom bar inside card: [OS icon box] [Green Title / protocol] [rounded-square ×]
+            // Bottom bar inside card: [Animated OS icon badge] [Title / protocol] [rounded-square ×]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -577,20 +576,17 @@ internal fun ActiveConnectionPreviewCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(iconBoxBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = hostIcon.icon,
-                        contentDescription = null,
-                        tint = hostIcon.darkTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                AnimatedHostIconBadge(
+                    icon = hostIcon.icon,
+                    containerColor = hostIcon.containerFor(extras.isDark),
+                    contentColor = hostIcon.tintFor(extras.isDark),
+                    status = tab.status,
+                    size = 38.dp,
+                    iconSize = 20.dp,
+                    cornerRadius = 11.dp,
+                    ringStrokeWidth = 2.2.dp,
+                    ringGap = 1.8.dp
+                )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

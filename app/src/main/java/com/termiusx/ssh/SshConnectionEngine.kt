@@ -257,11 +257,248 @@ class TelnetTransport(
     }
 }
 
+/**
+ * Normalizes bare LF (`\n`) bytes from a non-PTY child process into CRLF (`\r\n`)
+ * so terminal output never staircases while preserving existing `\r\n` pairs.
+ */
+internal class CrLfNormalizingInputStream(
+    private val delegate: InputStream
+) : InputStream() {
+    private var prevByte: Int = -1
+    private var pendingByte: Int = -1
+
+    override fun read(): Int {
+        if (pendingByte != -1) {
+            val out = pendingByte
+            pendingByte = -1
+            prevByte = out
+            return out
+        }
+        val b = delegate.read()
+        if (b == -1) return -1
+        if (b == '\n'.code && prevByte != '\r'.code) {
+            pendingByte = '\n'.code
+            prevByte = '\r'.code
+            return '\r'.code
+        }
+        prevByte = b
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len <= 0) return 0
+        if (pendingByte != -1) {
+            b[off] = pendingByte.toByte()
+            prevByte = pendingByte
+            pendingByte = -1
+            return 1
+        }
+        val raw = ByteArray(maxOf(1, len / 2))
+        val read = delegate.read(raw, 0, raw.size)
+        if (read <= 0) return read
+        var outIdx = off
+        val maxOut = off + len
+        for (i in 0 until read) {
+            val cur = raw[i].toInt() and 0xFF
+            if (cur == '\n'.code && prevByte != '\r'.code) {
+                if (outIdx + 1 < maxOut) {
+                    b[outIdx++] = '\r'.code.toByte()
+                    b[outIdx++] = '\n'.code.toByte()
+                } else {
+                    b[outIdx++] = '\r'.code.toByte()
+                    pendingByte = '\n'.code
+                }
+            } else {
+                b[outIdx++] = cur.toByte()
+            }
+            prevByte = cur
+        }
+        return outIdx - off
+    }
+
+    override fun available(): Int = delegate.available() + if (pendingByte != -1) 1 else 0
+
+    override fun close() = delegate.close()
+}
+
+/**
+ * Provides minimal PTY-like local echo and line editing for non-PTY Java ProcessBuilder pipes
+ * (Android `/system/bin/sh` / `mksh`), ensuring typed characters, backspace, Ctrl+C/L/U/D,
+ * and Enter (`\r` -> `\n`) behave visibly and predictably.
+ */
+internal class LocalEchoLineDisciplineOutputStream(
+    private val delegate: OutputStream,
+    private val onEcho: (ByteArray) -> Unit
+) : OutputStream() {
+    private val lock = Any()
+    private val lineBuffer = ByteArrayOutputStream()
+    private var lastWasCr = false
+    private var escapeState = 0 // 0=normal, 1=seen ESC, 2=in CSI, 3=in SS3
+
+    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        if (len <= 0) return
+        val echoChunk = ByteArrayOutputStream(len)
+        val toForward = ByteArrayOutputStream()
+        var shouldClose = false
+
+        synchronized(lock) {
+            var i = off
+            val end = off + len
+            while (i < end) {
+                val byteVal = b[i].toInt() and 0xFF
+                i++
+
+                if (escapeState != 0) {
+                    when (escapeState) {
+                        1 -> {
+                            escapeState = when (byteVal) {
+                                '['.code -> 2
+                                'O'.code -> 3
+                                else -> 0
+                            }
+                        }
+                        2 -> {
+                            if (byteVal in 0x40..0x7E) escapeState = 0
+                        }
+                        3 -> {
+                            escapeState = 0
+                        }
+                    }
+                    continue
+                }
+
+                when (byteVal) {
+                    0x1B -> { // ESC (ignore CSI/SS3 arrow sequences on non-PTY pipe)
+                        lastWasCr = false
+                        escapeState = 1
+                    }
+                    '\r'.code -> {
+                        lastWasCr = true
+                        echoChunk.write('\r'.code)
+                        echoChunk.write('\n'.code)
+                        val bytes = lineBuffer.toByteArray()
+                        if (bytes.isNotEmpty()) toForward.write(bytes)
+                        toForward.write('\n'.code)
+                        lineBuffer.reset()
+                    }
+                    '\n'.code -> {
+                        if (lastWasCr) {
+                            lastWasCr = false
+                            continue
+                        }
+                        echoChunk.write('\r'.code)
+                        echoChunk.write('\n'.code)
+                        val bytes = lineBuffer.toByteArray()
+                        if (bytes.isNotEmpty()) toForward.write(bytes)
+                        toForward.write('\n'.code)
+                        lineBuffer.reset()
+                    }
+                    0x7F, 0x08 -> { // DEL / Backspace
+                        lastWasCr = false
+                        if (removeLastUtf8CharLocked()) {
+                            echoChunk.write(byteArrayOf(0x08, ' '.code.toByte(), 0x08))
+                        }
+                    }
+                    0x03 -> { // Ctrl+C
+                        lastWasCr = false
+                        lineBuffer.reset()
+                        echoChunk.write(byteArrayOf('^'.code.toByte(), 'C'.code.toByte(), '\r'.code.toByte(), '\n'.code.toByte()))
+                        toForward.write('\n'.code)
+                    }
+                    0x0C -> { // Ctrl+L
+                        lastWasCr = false
+                        echoChunk.write("\u001B[2J\u001B[H".toByteArray(Charsets.US_ASCII))
+                        toForward.write('\n'.code)
+                    }
+                    0x15 -> { // Ctrl+U (erase entire line)
+                        lastWasCr = false
+                        val chars = countUtf8Chars(lineBuffer.toByteArray())
+                        lineBuffer.reset()
+                        repeat(chars) {
+                            echoChunk.write(byteArrayOf(0x08, ' '.code.toByte(), 0x08))
+                        }
+                    }
+                    0x04 -> { // Ctrl+D (EOF when buffer empty, else flush)
+                        lastWasCr = false
+                        val bytes = lineBuffer.toByteArray()
+                        if (bytes.isEmpty()) {
+                            shouldClose = true
+                        } else {
+                            toForward.write(bytes)
+                            lineBuffer.reset()
+                        }
+                    }
+                    '\t'.code -> {
+                        lastWasCr = false
+                        lineBuffer.write('\t'.code)
+                        echoChunk.write('\t'.code)
+                    }
+                    else -> {
+                        lastWasCr = false
+                        if (byteVal >= 0x20) {
+                            lineBuffer.write(byteVal)
+                            echoChunk.write(byteVal)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (echoChunk.size() > 0) {
+            onEcho(echoChunk.toByteArray())
+        }
+        if (toForward.size() > 0) {
+            delegate.write(toForward.toByteArray())
+            delegate.flush()
+        }
+        if (shouldClose) {
+            runCatching { delegate.close() }
+        }
+    }
+
+    override fun flush() {
+        delegate.flush()
+    }
+
+    override fun close() {
+        delegate.close()
+    }
+
+    private fun removeLastUtf8CharLocked(): Boolean {
+        val current = lineBuffer.toByteArray()
+        if (current.isEmpty()) return false
+        var cut = current.size - 1
+        // Walk back over UTF-8 continuation bytes (10xxxxxx) to remove a full code point
+        while (cut > 0 && (current[cut].toInt() and 0xC0) == 0x80) {
+            cut--
+        }
+        lineBuffer.reset()
+        if (cut > 0) lineBuffer.write(current, 0, cut)
+        return true
+    }
+
+    private fun countUtf8Chars(bytes: ByteArray): Int {
+        var count = 0
+        for (b in bytes) {
+            if ((b.toInt() and 0xC0) != 0x80) count++
+        }
+        return count
+    }
+}
+
 class LocalShellTransport(
     private val process: Process
 ) : ConnectionTransport {
-    override val inputStream: InputStream = process.inputStream
-    override val outputStream: OutputStream = process.outputStream
+    @Volatile
+    var echoListener: ((ByteArray) -> Unit)? = null
+
+    override val inputStream: InputStream = CrLfNormalizingInputStream(process.inputStream)
+    override val outputStream: OutputStream = LocalEchoLineDisciplineOutputStream(
+        delegate = process.outputStream,
+        onEcho = { echoed -> echoListener?.invoke(echoed) }
+    )
 
     override fun resizePty(cols: Int, rows: Int) = Unit
 
@@ -285,6 +522,7 @@ class LocalShellTransport(
     override fun isCleanRemoteExit(): Boolean = true
 
     override fun close() {
+        echoListener = null
         runCatching { outputStream.close() }
         runCatching { inputStream.close() }
         runCatching { process.destroy() }
@@ -897,7 +1135,7 @@ object SshConnectionEngine {
         env["TMPDIR"] = context.cacheDir.absolutePath
         val existingPath = env["PATH"] ?: "/system/bin:/system/xbin"
         env["PATH"] = "${binDir.absolutePath}:$existingPath"
-        env["PS1"] = "\\u@termiusx:\\w\\$ "
+        env["PS1"] = "$ "
         val process = pb.start()
         LocalShellTransport(process)
     }

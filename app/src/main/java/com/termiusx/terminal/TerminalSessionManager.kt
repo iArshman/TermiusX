@@ -342,6 +342,9 @@ class TerminalSessionManager(
                     return@launch
                 }
                 runtime.transport = transport
+                transport.echoListener = { echoed ->
+                    runtime.emulator.feedBytes(echoed, echoed.size)
+                }
                 runtime.startWriter(scope) {
                     runCatching { transport.close() }
                 }
@@ -453,7 +456,11 @@ class TerminalSessionManager(
                     appendConnectionStep(tabId, "Opening Telnet socket to ${host.address}:${resolved.effectivePort}...")
                     SshConnectionEngine.openTelnet(host.address, resolved.effectivePort, host.connectTimeoutSec)
                 }
-                ConnectionProtocol.LOCAL -> SshConnectionEngine.openLocalShell(appContext, defaultTerminalType)
+                ConnectionProtocol.LOCAL -> SshConnectionEngine.openLocalShell(appContext, defaultTerminalType).also { local ->
+                    local.echoListener = { echoed ->
+                        runtime.emulator.feedBytes(echoed, echoed.size)
+                    }
+                }
                 ConnectionProtocol.SSH, ConnectionProtocol.RESILIENT_SSH -> {
                     if (resilientAttempt == 0) {
                         val viaMsg = if (resolved.effectiveJumpHostId != null) {
@@ -891,9 +898,12 @@ class TerminalSessionManager(
                         return@launch
                     }
                     runtime.transport = transport
+                    transport.echoListener = { echoed ->
+                        runtime.emulator.feedBytes(echoed, echoed.size)
+                    }
                     runtime.startWriter(scope) { runCatching { transport.close() } }
                     updateTabStatus(tabId, SessionStatus.CONNECTED, null, clearConnectionSteps = true)
-                    runtime.emulator.feedLocalText("\r\nTermiusX Local Shell (/system/bin/sh)\n")
+                    runtime.emulator.feedLocalText("\r\nTermiusX Local Shell (/system/bin/sh)\r\n")
                     startReaderLoop(tabId, runtime, false, false, fallbackThemeId)
                 } catch (c: CancellationException) {
                     throw c

@@ -250,7 +250,6 @@ fun SettingsScreen(
                         onOpenColorSchemes = { appearanceSheetTab = 0 },
                         onOpenTypography = { appearanceSheetTab = 1 },
                         onOpenKeyboardGestures = { currentPage = SettingsPage.KEYBOARD_GESTURES },
-                        onShowTerminalMetricsBarChange = { viewModel.setShowTerminalMetricsBar(it) },
                         onOpenLocalShellConfig = { showLocalShellDialog = true },
                         onCompressionChange = { viewModel.setDefaultCompression(it) },
                         onAutoReconnectChange = { viewModel.setAutoReconnectOnNetworkChange(it) },
@@ -339,7 +338,6 @@ fun SettingsScreen(
                         onOpenColorSchemes = { appearanceSheetTab = 0 },
                         onOpenTypography = { appearanceSheetTab = 1 },
                         onOpenKeyboardGestures = { currentPage = SettingsPage.KEYBOARD_GESTURES },
-                        onShowTerminalMetricsBarChange = { viewModel.setShowTerminalMetricsBar(it) },
                         onOpenLocalShellConfig = { showLocalShellDialog = true },
                         onCompressionChange = { viewModel.setDefaultCompression(it) },
                         onAutoReconnectChange = { viewModel.setAutoReconnectOnNetworkChange(it) },
@@ -503,7 +501,6 @@ private fun MainSettingsDirectory(
     onOpenColorSchemes: () -> Unit,
     onOpenTypography: () -> Unit,
     onOpenKeyboardGestures: () -> Unit,
-    onShowTerminalMetricsBarChange: (Boolean) -> Unit,
     onOpenLocalShellConfig: () -> Unit,
     onCompressionChange: (Boolean) -> Unit,
     onAutoReconnectChange: (Boolean) -> Unit,
@@ -691,7 +688,7 @@ private fun MainSettingsDirectory(
                 )
                 SettingsNavigationRow(
                     index = 2,
-                    count = 5,
+                    count = 4,
                     leadingContent = {
                         ExpressiveIconMedallion(
                             icon = Icons.Filled.Keyboard,
@@ -707,21 +704,9 @@ private fun MainSettingsDirectory(
                     onClick = onOpenKeyboardGestures,
                     testTag = "btn_keyboard_gestures"
                 )
-                SettingsToggleRow(
-                    index = 3,
-                    count = 5,
-                    icon = Icons.Filled.Speed,
-                    iconBg = MaterialTheme.colorScheme.primaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    title = "Terminal Live Metrics Bar",
-                    subtitle = "Show live CPU · RAM · NET · DSK strip inside SSH sessions",
-                    checked = prefs.showTerminalMetricsBar,
-                    onCheckedChange = onShowTerminalMetricsBarChange,
-                    testTag = "toggle_terminal_metrics_bar"
-                )
                 SettingsNavigationRow(
-                    index = 4,
-                    count = 5,
+                    index = 3,
+                    count = 4,
                     leadingContent = {
                         ExpressiveIconMedallion(
                             icon = Icons.Filled.Terminal,

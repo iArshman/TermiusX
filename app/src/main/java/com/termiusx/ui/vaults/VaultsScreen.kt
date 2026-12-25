@@ -669,22 +669,38 @@ fun VaultsScreen(
                         onToggleGroup = { viewModel.toggleGroupExpanded(it) },
                         onEditGroup = { editingGroup = it },
                         onConnectHost = { host ->
-                            pendingAutoOpenTabId = null
                             val existingErrorTab = activeTerminalTabs.firstOrNull {
                                 it.hostId == host.id && it.status == SessionStatus.ERROR
                             }
+                            val existingConnectedTab = activeTerminalTabs.firstOrNull {
+                                it.hostId == host.id && it.status == SessionStatus.CONNECTED
+                            }
+                            val isLocal = host.protocol == ConnectionProtocol.LOCAL.name
+                            val isFirstTime = host.lastConnectedAt == null && !isLocal
                             if (existingErrorTab != null) {
+                                pendingAutoOpenTabId = null
                                 viewModel.sessionManager.selectTerminalTab(existingErrorTab.id)
                                 viewModel.sessionManager.reconnectTerminalTab(existingErrorTab.id, prefs.defaultThemeId)
-                            } else {
+                                onOpenTerminalWorkspace()
+                            } else if (existingConnectedTab != null || isFirstTime || isLocal) {
+                                pendingAutoOpenTabId = null
                                 viewModel.connectHost(host, forceNewTab = false)
+                                onOpenTerminalWorkspace()
+                            } else {
+                                // Returning known host: animate the squircle ring on Vaults until connected or error
+                                pendingAutoOpenTabId = viewModel.connectHost(host, forceNewTab = false)
                             }
-                            onOpenTerminalWorkspace()
                         },
                         onConnectNewTab = { host ->
-                            pendingAutoOpenTabId = null
-                            viewModel.connectHost(host, forceNewTab = true)
-                            onOpenTerminalWorkspace()
+                            val isLocal = host.protocol == ConnectionProtocol.LOCAL.name
+                            val isFirstTime = host.lastConnectedAt == null && !isLocal
+                            if (isFirstTime || isLocal) {
+                                pendingAutoOpenTabId = null
+                                viewModel.connectHost(host, forceNewTab = true)
+                                onOpenTerminalWorkspace()
+                            } else {
+                                pendingAutoOpenTabId = viewModel.connectHost(host, forceNewTab = true)
+                            }
                         },
                         onSelectActiveTab = { tabId ->
                             viewModel.sessionManager.selectTerminalTab(tabId)
@@ -750,24 +766,6 @@ fun VaultsScreen(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        FabMenuPill(
-                            icon = Icons.Filled.Radar,
-                            label = "Scan LAN",
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        ) {
-                            fabMenuExpanded = false
-                            showLanDiscovery = true
-                        }
-                        FabMenuPill(
-                            icon = Icons.Filled.Bolt,
-                            label = "Quick Connect",
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ) {
-                            fabMenuExpanded = false
-                            showQuickConnect = true
-                        }
                         FabMenuPill(
                             icon = Icons.Filled.CreateNewFolder,
                             label = "New Group",
