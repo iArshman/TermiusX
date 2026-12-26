@@ -430,7 +430,7 @@ private fun FlushKeyItem(
         Text(
             text = label,
             fontFamily = fontFamily,
-            fontSize = 12.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = keyFg,
             maxLines = 1
@@ -487,7 +487,7 @@ private fun FlushModifierKeyItem(
             Text(
                 text = label,
                 fontFamily = fontFamily,
-                fontSize = 12.5.sp,
+                fontSize = 11.5.sp,
                 fontWeight = if (state.isActive) FontWeight.Bold else FontWeight.SemiBold,
                 color = fg,
                 maxLines = 1

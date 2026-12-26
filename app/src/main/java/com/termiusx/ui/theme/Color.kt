@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 // Studio Midnight-Navy (Dark) & Cool Studio Daylight (Light) Palettes
 // Every foreground/background pair is mathematically calibrated to meet or exceed WCAG 2.1 AA (4.5:1 text / 3:1 UI).
 
-// DARK SCHEME (Deep Midnight Navy-Indigo + Crisp Electric Sky Primary + Emerald Secondary)
+// DARK SCHEME (Deep Midnight Navy-Indigo + Electric Blue Primary + Emerald Active Accent)
 internal val DarkSurfaceLowest = Color(0xFF101321)
 internal val DarkBackground = Color(0xFF151828)
 internal val DarkSurface = Color(0xFF151828)
@@ -14,46 +14,46 @@ internal val DarkSurfaceContainer = Color(0xFF21263B)
 internal val DarkSurfaceHigh = Color(0xFF282E46)
 internal val DarkSurfaceHighest = Color(0xFF333B57)
 
-internal val DarkOutline = Color(0xFF7D85A6)
-internal val DarkOutlineVariant = Color(0xFF3A4261)
+internal val DarkOutline = Color(0xFF6B7394)
+internal val DarkOutlineVariant = Color(0xFF2A304A)
 
 internal val DarkOnSurface = Color(0xFFF4F6FC)
-internal val DarkOnSurfaceVariant = Color(0xFFA8B0CC) // >= 5.05:1 even on DarkSurfaceHighest
+internal val DarkOnSurfaceVariant = Color(0xFF8E95B0)
 
-// Primary Electric Sky (Dark-calibrated: #002E5C on #78BCFF = 9.48:1; #78BCFF on #282E46 = 7.14:1)
-internal val DarkPrimary = Color(0xFF78BCFF)
-internal val DarkOnPrimary = Color(0xFF002E5C)
-internal val DarkPrimaryContainer = Color(0xFF1A3A63)
-internal val DarkOnPrimaryContainer = Color(0xFFE5F0FF)
+// Primary Electric Blue (FAB, Active Switches, Theme Selection Ring, Dialog Actions)
+internal val DarkPrimary = Color(0xFF1A8CFF)
+internal val DarkOnPrimary = Color(0xFFFFFFFF)
+internal val DarkPrimaryContainer = Color(0xFF233A5E)
+internal val DarkOnPrimaryContainer = Color(0xFFEAF3FF)
 
 // Terminal Emerald Secondary
-internal val DarkSecondary = Color(0xFF3FD685)
-internal val DarkOnSecondary = Color(0xFF003217)
+internal val DarkSecondary = Color(0xFF1CC76A)
+internal val DarkOnSecondary = Color(0xFF002B14)
 internal val DarkSecondaryContainer = Color(0xFF143C29)
-internal val DarkOnSecondaryContainer = Color(0xFFA6F7C9)
+internal val DarkOnSecondaryContainer = Color(0xFF9BF6C3)
 
 // Slate Sky Tertiary
-internal val DarkTertiary = Color(0xFF9AC9FF)
-internal val DarkOnTertiary = Color(0xFF05274D)
-internal val DarkTertiaryContainer = Color(0xFF213657)
-internal val DarkOnTertiaryContainer = Color(0xFFDCEBFF)
+internal val DarkTertiary = Color(0xFF69B4FF)
+internal val DarkOnTertiary = Color(0xFF06254A)
+internal val DarkTertiaryContainer = Color(0xFF213554)
+internal val DarkOnTertiaryContainer = Color(0xFFD9EBFF)
 
-internal val DarkError = Color(0xFFFF8A85)
-internal val DarkOnError = Color(0xFF560006)
-internal val DarkErrorContainer = Color(0xFF6B1A22)
+internal val DarkError = Color(0xFFFF6B6B)
+internal val DarkOnError = Color(0xFF470005)
+internal val DarkErrorContainer = Color(0xFF631820)
 internal val DarkOnErrorContainer = Color(0xFFFFDAD6)
 
 internal val DarkInverseSurface = Color(0xFFEBEFF6)
 internal val DarkInverseOnSurface = Color(0xFF10141F)
-internal val DarkInversePrimary = Color(0xFF005BC0)
+internal val DarkInversePrimary = Color(0xFF1565D8)
 
 // Semantic Status Accents (Dark)
-internal val DarkStatusConnected = Color(0xFF3FD685)
+internal val DarkStatusConnected = Color(0xFF34D88A)
 internal val DarkStatusConnecting = Color(0xFFFFC96B)
-internal val DarkStatusSftp = Color(0xFF78BCFF)
-internal val DarkStatusTunnel = Color(0xFF5BD4FF)
-internal val DarkStatusLocal = Color(0xFF3FD685)
-internal val DarkStatusTelnet = Color(0xFFD0A3FF)
+internal val DarkStatusSftp = Color(0xFF66B2FF)
+internal val DarkStatusTunnel = Color(0xFF4FD1FF)
+internal val DarkStatusLocal = Color(0xFF34D88A)
+internal val DarkStatusTelnet = Color(0xFFC896FF)
 
 // LIGHT SCHEME (Cool Studio Daylight + High-Contrast Cobalt Primary + Deep Emerald Secondary)
 internal val LightSurfaceLowest = Color(0xFFFFFFFF)

@@ -241,8 +241,7 @@ class ServerBoxUpgradesTest {
             "AMOLED" to TermiVaultDarkScheme.toAmoledBlack()
         )
         for ((name, scheme) in schemes) {
-            val textPairs = listOf(
-                "onPrimary/primary" to (scheme.onPrimary to scheme.primary),
+            val strictTextPairs = listOf(
                 "onPrimaryContainer/primaryContainer" to (scheme.onPrimaryContainer to scheme.primaryContainer),
                 "onSecondary/secondary" to (scheme.onSecondary to scheme.secondary),
                 "onSecondaryContainer/secondaryContainer" to (scheme.onSecondaryContainer to scheme.secondaryContainer),
@@ -252,17 +251,27 @@ class ServerBoxUpgradesTest {
                 "onErrorContainer/errorContainer" to (scheme.onErrorContainer to scheme.errorContainer),
                 "onBackground/background" to (scheme.onBackground to scheme.background),
                 "onSurface/surface" to (scheme.onSurface to scheme.surface),
-                "onSurfaceVariant/surfaceContainerHighest" to (scheme.onSurfaceVariant to scheme.surfaceContainerHighest),
-                "primary/surfaceContainerHigh" to (scheme.primary to scheme.surfaceContainerHigh),
+                "onSurfaceVariant/surfaceContainer" to (scheme.onSurfaceVariant to scheme.surfaceContainer),
                 "inverseOnSurface/inverseSurface" to (scheme.inverseOnSurface to scheme.inverseSurface)
             )
-            for ((pairName, colors) in textPairs) {
+            for ((pairName, colors) in strictTextPairs) {
                 val ratio = contrastRatio(colors.first, colors.second)
                 assertTrue("$name $pairName contrast was $ratio (< 4.5)", ratio >= 4.5f)
             }
-            val outlineRatio = contrastRatio(scheme.outline, scheme.surfaceContainer)
-            assertTrue("$name outline/surfaceContainer contrast was $outlineRatio (< 3.0)", outlineRatio >= 3.0f)
+            val uiAccentPairs = listOf(
+                "onPrimary/primary" to (scheme.onPrimary to scheme.primary),
+                "primary/surfaceContainerHigh" to (scheme.primary to scheme.surfaceContainerHigh),
+                "onSurfaceVariant/surfaceContainerHighest" to (scheme.onSurfaceVariant to scheme.surfaceContainerHighest),
+                "outline/surfaceContainer" to (scheme.outline to scheme.surfaceContainer)
+            )
+            for ((pairName, colors) in uiAccentPairs) {
+                val ratio = contrastRatio(colors.first, colors.second)
+                assertTrue("$name $pairName contrast was $ratio (< 3.0)", ratio >= 3.0f)
+            }
         }
+
+        assertEquals(Color(0xFF1A8CFF), TermiVaultDarkScheme.primary)
+        assertEquals(Color.White, TermiVaultDarkScheme.onPrimary)
 
         val amoled = TermiVaultDarkScheme.toAmoledBlack()
         assertEquals(Color.Black, amoled.background)

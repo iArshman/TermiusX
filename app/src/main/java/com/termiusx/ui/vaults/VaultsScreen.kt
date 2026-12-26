@@ -212,8 +212,8 @@ fun VaultsScreen(
     var showLanDiscovery by remember { mutableStateOf(false) }
     var pendingAutoOpenTabId by remember { mutableStateOf<String?>(null) }
 
-    // Returning known hosts animate their squircle icon ring on Vaults first,
-    // then jump straight into Terminal the moment SSH connects (or opens the error sheet on failure).
+    // Remote hosts (both new and returning) animate their squircle icon ring on Vaults first,
+    // then jump straight into Terminal the moment SSH connects (or open the error sheet on failure).
     LaunchedEffect(activeTerminalTabs, pendingAutoOpenTabId) {
         val targetId = pendingAutoOpenTabId ?: return@LaunchedEffect
         val tab = activeTerminalTabs.firstOrNull { it.id == targetId }
@@ -669,32 +669,43 @@ fun VaultsScreen(
                         onToggleGroup = { viewModel.toggleGroupExpanded(it) },
                         onEditGroup = { editingGroup = it },
                         onConnectHost = { host ->
-                            val existingErrorTab = activeTerminalTabs.firstOrNull {
-                                it.hostId == host.id && it.status == SessionStatus.ERROR
-                            }
-                            val existingConnectedTab = activeTerminalTabs.firstOrNull {
-                                it.hostId == host.id && it.status == SessionStatus.CONNECTED
-                            }
                             val isLocal = host.protocol == ConnectionProtocol.LOCAL.name
-                            val isFirstTime = host.lastConnectedAt == null && !isLocal
-                            if (existingErrorTab != null) {
-                                pendingAutoOpenTabId = null
-                                viewModel.sessionManager.selectTerminalTab(existingErrorTab.id)
-                                viewModel.sessionManager.reconnectTerminalTab(existingErrorTab.id, prefs.defaultThemeId)
-                                onOpenTerminalWorkspace()
-                            } else if (existingConnectedTab != null || isFirstTime || isLocal) {
-                                pendingAutoOpenTabId = null
-                                viewModel.connectHost(host, forceNewTab = false)
-                                onOpenTerminalWorkspace()
-                            } else {
-                                // Returning known host: animate the squircle ring on Vaults until connected or error
-                                pendingAutoOpenTabId = viewModel.connectHost(host, forceNewTab = false)
+                            val existingForHost = activeTerminalTabs.filter { it.hostId == host.id }
+                            val existingLiveOrConnecting = existingForHost.firstOrNull {
+                                it.status == SessionStatus.CONNECTED ||
+                                    it.status == SessionStatus.CONNECTING ||
+                                    it.status == SessionStatus.RECONNECTING
+                            }
+                            val existingErrorTab = existingForHost.firstOrNull {
+                                it.status == SessionStatus.ERROR
+                            }
+                            when {
+                                isLocal || existingLiveOrConnecting != null -> {
+                                    pendingAutoOpenTabId = null
+                                    if (existingLiveOrConnecting != null) {
+                                        viewModel.sessionManager.selectTerminalTab(existingLiveOrConnecting.id)
+                                    } else {
+                                        viewModel.connectHost(host, forceNewTab = false)
+                                    }
+                                    onOpenTerminalWorkspace()
+                                }
+                                existingErrorTab != null -> {
+                                    viewModel.sessionManager.selectTerminalTab(existingErrorTab.id)
+                                    viewModel.sessionManager.reconnectTerminalTab(
+                                        existingErrorTab.id,
+                                        prefs.defaultThemeId
+                                    )
+                                    pendingAutoOpenTabId = existingErrorTab.id
+                                }
+                                else -> {
+                                    // Animate the squircle ring on Vaults for both new and returning remote hosts
+                                    pendingAutoOpenTabId = viewModel.connectHost(host, forceNewTab = false)
+                                }
                             }
                         },
                         onConnectNewTab = { host ->
                             val isLocal = host.protocol == ConnectionProtocol.LOCAL.name
-                            val isFirstTime = host.lastConnectedAt == null && !isLocal
-                            if (isFirstTime || isLocal) {
+                            if (isLocal) {
                                 pendingAutoOpenTabId = null
                                 viewModel.connectHost(host, forceNewTab = true)
                                 onOpenTerminalWorkspace()

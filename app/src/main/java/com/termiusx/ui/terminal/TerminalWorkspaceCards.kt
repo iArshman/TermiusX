@@ -176,8 +176,8 @@ internal fun ConnectionStatusOverlayCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -203,8 +203,8 @@ internal fun ConnectionStatusOverlayCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -237,7 +237,7 @@ internal fun ConnectionStatusOverlayCard(
                     ) {
                         Text(
                             text = "Cancel",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -299,8 +299,8 @@ internal fun ConnectionStatusOverlayCard(
             if (isError) {
                 Text(
                     text = "Connection could not be established:",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -308,12 +308,12 @@ internal fun ConnectionStatusOverlayCard(
             val steps = tab.connectionSteps.ifEmpty {
                 listOf("Starting a new connection to: ${tab.subtitle}")
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 steps.forEachIndexed { idx, step ->
                     val isFailureLine = isError && idx == steps.lastIndex
                     Row(
                         verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = when {
@@ -325,11 +325,11 @@ internal fun ConnectionStatusOverlayCard(
                             tint = if (isFailureLine) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .padding(top = 2.dp)
-                                .size(16.dp)
+                                .size(15.dp)
                         )
                         Text(
                             text = step,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
                             color = if (isFailureLine) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -340,8 +340,8 @@ internal fun ConnectionStatusOverlayCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
                         onClick = onStartOver,
@@ -355,7 +355,11 @@ internal fun ConnectionStatusOverlayCard(
                             .height(48.dp)
                             .testTag("btn_connection_start_over")
                     ) {
-                        Text("Start over", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Start over",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     if (canEditHost) {
                         Button(
@@ -366,7 +370,11 @@ internal fun ConnectionStatusOverlayCard(
                                 .height(48.dp)
                                 .testTag("btn_connection_edit_host")
                         ) {
-                            Text("Edit host", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Edit host",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
