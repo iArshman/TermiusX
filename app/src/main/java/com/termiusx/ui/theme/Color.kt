@@ -55,56 +55,6 @@ internal val DarkStatusTunnel = Color(0xFF4FD1FF)
 internal val DarkStatusLocal = Color(0xFF34D88A)
 internal val DarkStatusTelnet = Color(0xFFC896FF)
 
-// LIGHT SCHEME (Cool Studio Daylight + High-Contrast Cobalt Primary + Deep Emerald Secondary)
-internal val LightSurfaceLowest = Color(0xFFFFFFFF)
-internal val LightBackground = Color(0xFFF6F8FC)
-internal val LightSurface = Color(0xFFF6F8FC)
-internal val LightSurfaceLow = Color(0xFFEEF2F9)
-internal val LightSurfaceContainer = Color(0xFFE6ECF6)
-internal val LightSurfaceHigh = Color(0xFFDDE4F1)
-internal val LightSurfaceHighest = Color(0xFFD3DCEB)
-
-internal val LightOutline = Color(0xFF636B87)
-internal val LightOutlineVariant = Color(0xFFC2CAE0)
-
-internal val LightOnSurface = Color(0xFF131726)
-internal val LightOnSurfaceVariant = Color(0xFF454C66) // >= 6.0:1 even on LightSurfaceHighest
-
-// Primary Studio Cobalt (#FFFFFF on #005BC0 = 6.68:1)
-internal val LightPrimary = Color(0xFF005BC0)
-internal val LightOnPrimary = Color(0xFFFFFFFF)
-internal val LightPrimaryContainer = Color(0xFFD6E6FF)
-internal val LightOnPrimaryContainer = Color(0xFF001B3F)
-
-// Terminal Emerald Secondary (#FFFFFF on #0C6E3B = 6.02:1)
-internal val LightSecondary = Color(0xFF0C6E3B)
-internal val LightOnSecondary = Color(0xFFFFFFFF)
-internal val LightSecondaryContainer = Color(0xFFC2F3D4)
-internal val LightOnSecondaryContainer = Color(0xFF002110)
-
-// Slate Sky Tertiary (#FFFFFF on #245BA6 = 6.81:1)
-internal val LightTertiary = Color(0xFF245BA6)
-internal val LightOnTertiary = Color(0xFFFFFFFF)
-internal val LightTertiaryContainer = Color(0xFFDCE8FF)
-internal val LightOnTertiaryContainer = Color(0xFF061E44)
-
-internal val LightError = Color(0xFFBA1A1A)
-internal val LightOnError = Color(0xFFFFFFFF)
-internal val LightErrorContainer = Color(0xFFFFDAD6)
-internal val LightOnErrorContainer = Color(0xFF410002)
-
-internal val LightInverseSurface = Color(0xFF1F2436)
-internal val LightInverseOnSurface = Color(0xFFF1F4FA)
-internal val LightInversePrimary = Color(0xFF78BCFF)
-
-// Semantic Status Accents (Light — >= 4.8:1 on LightSurfaceContainer)
-internal val LightStatusConnected = Color(0xFF0B703B)
-internal val LightStatusConnecting = Color(0xFF945600)
-internal val LightStatusSftp = Color(0xFF005BC0)
-internal val LightStatusTunnel = Color(0xFF006582)
-internal val LightStatusLocal = Color(0xFF0B703B)
-internal val LightStatusTelnet = Color(0xFF6B32B5)
-
 // High-contrast ink tokens for dynamic terminal/custom swatch overlays (eliminates raw hex in UI files)
 internal val InkOnLightAccent = Color(0xFF0A0F14)
 internal val InkOnDarkAccent = Color(0xFFF4F6FC)

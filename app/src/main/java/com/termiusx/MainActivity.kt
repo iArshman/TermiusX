@@ -40,6 +40,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,14 +54,17 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -129,12 +134,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import com.termiusx.data.local.ConnectionProtocol
 import com.termiusx.data.local.HostEntity
-import com.termiusx.data.preferences.AppThemeMode
 import com.termiusx.data.preferences.HardwareKeyAction
 import com.termiusx.data.preferences.ShakeAction
 import com.termiusx.monitor.ServerConnStatus
@@ -153,6 +154,7 @@ import com.termiusx.ui.security.HostKeyVerificationDialog
 import com.termiusx.ui.security.KeyboardInteractiveDialog
 import com.termiusx.ui.settings.SettingsScreen
 import com.termiusx.ui.sftp.SftpScreen
+import com.termiusx.ui.terminal.ConnectionStatusOverlayCard
 import com.termiusx.ui.terminal.TerminalWorkspaceScreen
 import com.termiusx.ui.theme.HostIconStyle
 import com.termiusx.ui.theme.JetBrainsMonoFamily
@@ -163,6 +165,7 @@ import com.termiusx.ui.theme.TerminalThemes
 import com.termiusx.ui.theme.predictiveBack
 import com.termiusx.ui.theme.rememberPredictiveBackProgress
 import com.termiusx.ui.theme.rememberReducedMotion
+import com.termiusx.ui.vaults.HostEditorSheet
 import com.termiusx.ui.vaults.VaultsScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -192,14 +195,8 @@ class MainActivity : FragmentActivity() {
             val viewModel: TermiVaultViewModel = viewModel()
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
             val incomingIntent by latestIntent.collectAsStateWithLifecycle()
-            val systemInDark = isSystemInDarkTheme()
-            val isDarkTheme = when (prefs.appThemeMode) {
-                AppThemeMode.DARK -> true
-                AppThemeMode.LIGHT -> false
-                AppThemeMode.SYSTEM -> systemInDark
-            }
             var terminalDarkBarOverride by remember { mutableStateOf<Boolean?>(null) }
-            val resolvedDarkBars = terminalDarkBarOverride ?: isDarkTheme
+            val resolvedDarkBars = terminalDarkBarOverride ?: true
 
             LaunchedEffect(resolvedDarkBars) {
                 runCatching {
@@ -213,7 +210,6 @@ class MainActivity : FragmentActivity() {
             }
 
             TermiVaultTheme(
-                darkTheme = isDarkTheme,
                 dynamicColor = prefs.dynamicColorEnabled,
                 amoledBlack = prefs.amoledBlackEnabled
             ) {
@@ -327,6 +323,7 @@ private fun TermiVaultAppRoot(
     val preferencesLoaded by viewModel.preferencesLoaded.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val hosts by viewModel.hosts.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
     val keychain by viewModel.keychain.collectAsStateWithLifecycle()
     val portForwards by viewModel.portForwards.collectAsStateWithLifecycle()
     val snippets by viewModel.snippets.collectAsStateWithLifecycle()
@@ -423,6 +420,47 @@ private fun TermiVaultAppRoot(
     val activeHostIconStyle = remember(activeTermTab?.hostId, hosts) {
         val h = hosts.firstOrNull { it.id == activeTermTab?.hostId }
         HostIconStyle.fromId(h?.osIcon)
+    }
+
+    // Global connection-error sheet: pops up over whichever screen the user is currently on
+    // instead of forcing navigation into the Terminal page.
+    var previousTabStatuses by remember { mutableStateOf<Map<String, SessionStatus>>(emptyMap()) }
+    var rootErrorOverlayTabId by remember { mutableStateOf<String?>(null) }
+    var rootRetryAutoOpenTabId by remember { mutableStateOf<String?>(null) }
+    var rootEditingFailedHost by remember { mutableStateOf<HostEntity?>(null) }
+
+    LaunchedEffect(terminalTabs, isActiveTerminalScreen) {
+        val newlyErrored = terminalTabs.lastOrNull { tab ->
+            tab.protocol != ConnectionProtocol.LOCAL &&
+                tab.status == SessionStatus.ERROR &&
+                previousTabStatuses[tab.id] != SessionStatus.ERROR
+        }
+        if (newlyErrored != null && !isActiveTerminalScreen) {
+            rootErrorOverlayTabId = newlyErrored.id
+        }
+
+        val currentErrorId = rootErrorOverlayTabId
+        if (currentErrorId != null) {
+            val existing = terminalTabs.firstOrNull { it.id == currentErrorId }
+            if (isActiveTerminalScreen || existing == null || existing.status != SessionStatus.ERROR) {
+                rootErrorOverlayTabId = null
+            }
+        }
+
+        val retryId = rootRetryAutoOpenTabId
+        if (retryId != null) {
+            val retried = terminalTabs.firstOrNull { it.id == retryId }
+            when {
+                retried == null || retried.status == SessionStatus.ERROR -> rootRetryAutoOpenTabId = null
+                retried.status == SessionStatus.CONNECTED -> {
+                    viewModel.sessionManager.selectTerminalTab(retried.id)
+                    rootRetryAutoOpenTabId = null
+                    openTerminalFullscreen()
+                }
+            }
+        }
+
+        previousTabStatuses = terminalTabs.associate { it.id to it.status }
     }
 
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1183,6 +1221,100 @@ private fun TermiVaultAppRoot(
                 },
                 confirmButton = {
                     TextButton(onClick = { viewModel.setPendingShareUri(null) }) { Text("Cancel") }
+                }
+            )
+        }
+
+        val rootErrorTab = if (!isActiveTerminalScreen) {
+            rootErrorOverlayTabId?.let { errId ->
+                terminalTabs.firstOrNull { it.id == errId && it.status == SessionStatus.ERROR }
+            }
+        } else {
+            null
+        }
+        BackHandler(enabled = rootErrorTab != null) {
+            rootErrorOverlayTabId = null
+        }
+        AnimatedVisibility(
+            visible = rootErrorTab != null,
+            enter = fadeIn(TermiVaultMotion.effectsFast()),
+            exit = fadeOut(TermiVaultMotion.effectsFast()),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            rootErrorTab?.let { errorTab ->
+                val failedHost = remember(errorTab.hostId, hosts) {
+                    errorTab.hostId?.let { id -> hosts.firstOrNull { it.id == id } }
+                }
+                val failedHostIcon = remember(failedHost?.osIcon) {
+                    HostIconStyle.fromId(failedHost?.osIcon)
+                }
+                val errorAccent = remember(errorTab.themeId, prefs.defaultThemeId) {
+                    TerminalThemes.byId(errorTab.themeId.ifBlank { prefs.defaultThemeId }).cursor
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() }
+                        ) { rootErrorOverlayTabId = null },
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                            )
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) {}
+                            .navigationBarsPadding()
+                    ) {
+                        ConnectionStatusOverlayCard(
+                            tab = errorTab,
+                            hostIcon = failedHostIcon,
+                            accentColor = errorAccent,
+                            canEditHost = failedHost != null,
+                            canCollapse = false,
+                            onCollapse = { rootErrorOverlayTabId = null },
+                            onCancel = {
+                                rootErrorOverlayTabId = null
+                                viewModel.sessionManager.closeTerminalTab(errorTab.id)
+                            },
+                            onStartOver = {
+                                rootErrorOverlayTabId = null
+                                rootRetryAutoOpenTabId = errorTab.id
+                                viewModel.sessionManager.selectTerminalTab(errorTab.id)
+                                viewModel.sessionManager.reconnectTerminalTab(errorTab.id, prefs.defaultThemeId)
+                            },
+                            onEditHost = {
+                                if (failedHost != null) {
+                                    rootErrorOverlayTabId = null
+                                    rootEditingFailedHost = failedHost
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        rootEditingFailedHost?.let { host ->
+            HostEditorSheet(
+                initialHost = host,
+                groups = groups,
+                hosts = hosts,
+                keychain = keychain,
+                snippets = snippets,
+                onDismiss = { rootEditingFailedHost = null },
+                onSave = { updated, rawPass, rawProxyPass ->
+                    viewModel.saveHost(updated, rawPass, rawProxyPass)
+                    rootEditingFailedHost = null
                 }
             )
         }

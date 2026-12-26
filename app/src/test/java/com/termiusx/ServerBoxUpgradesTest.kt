@@ -3,7 +3,6 @@ package com.termiusx
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.termiusx.data.local.HostEntity
-import com.termiusx.data.preferences.AppThemeMode
 import com.termiusx.monitor.CpuMetrics
 import com.termiusx.monitor.MemoryMetrics
 import com.termiusx.monitor.ServerSnapshot
@@ -17,7 +16,6 @@ import com.termiusx.terminal.TerminalEmulator
 import com.termiusx.terminal.TmuxHelper
 import com.termiusx.ui.monitor.ServerStatusPoster
 import com.termiusx.ui.theme.TermiVaultDarkScheme
-import com.termiusx.ui.theme.TermiVaultLightScheme
 import com.termiusx.ui.theme.toAmoledBlack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -234,10 +232,9 @@ class ServerBoxUpgradesTest {
     }
 
     @Test
-    fun `dark, light, and amoled color schemes satisfy WCAG 2_1 AA contrast`() {
+    fun `dark and amoled color schemes satisfy WCAG 2_1 AA contrast`() {
         val schemes = listOf(
             "Dark" to TermiVaultDarkScheme,
-            "Light" to TermiVaultLightScheme,
             "AMOLED" to TermiVaultDarkScheme.toAmoledBlack()
         )
         for ((name, scheme) in schemes) {
@@ -276,8 +273,6 @@ class ServerBoxUpgradesTest {
         val amoled = TermiVaultDarkScheme.toAmoledBlack()
         assertEquals(Color.Black, amoled.background)
         assertEquals(Color.Black, amoled.surface)
-        assertEquals(listOf("Dark", "Light", "System"), AppThemeMode.entries.map { it.label })
-        assertEquals(AppThemeMode.DARK, com.termiusx.data.preferences.UserPreferences().appThemeMode)
         assertFalse(com.termiusx.data.preferences.UserPreferences().amoledBlackEnabled)
     }
 }

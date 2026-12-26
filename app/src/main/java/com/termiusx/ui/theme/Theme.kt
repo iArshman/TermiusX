@@ -2,7 +2,6 @@ package com.termiusx.ui.theme
 
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalTonalElevationEnabled
@@ -10,8 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -58,41 +55,6 @@ internal val TermiVaultDarkScheme = darkColorScheme(
     inversePrimary = DarkInversePrimary
 )
 
-internal val TermiVaultLightScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary,
-    onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer,
-    onSecondaryContainer = LightOnSecondaryContainer,
-    tertiary = LightTertiary,
-    onTertiary = LightOnTertiary,
-    tertiaryContainer = LightTertiaryContainer,
-    onTertiaryContainer = LightOnTertiaryContainer,
-    background = LightBackground,
-    onBackground = LightOnSurface,
-    surface = LightSurface,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceHigh,
-    onSurfaceVariant = LightOnSurfaceVariant,
-    surfaceContainerLowest = LightSurfaceLowest,
-    surfaceContainerLow = LightSurfaceLow,
-    surfaceContainer = LightSurfaceContainer,
-    surfaceContainerHigh = LightSurfaceHigh,
-    surfaceContainerHighest = LightSurfaceHighest,
-    outline = LightOutline,
-    outlineVariant = LightOutlineVariant,
-    error = LightError,
-    onError = LightOnError,
-    errorContainer = LightErrorContainer,
-    onErrorContainer = LightOnErrorContainer,
-    inverseSurface = LightInverseSurface,
-    inverseOnSurface = LightInverseOnSurface,
-    inversePrimary = LightInversePrimary
-)
-
 internal fun ColorScheme.toAmoledBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
@@ -122,14 +84,14 @@ data class TermiVaultExtras(
     val isDark: Boolean = true
 )
 
-private fun buildExtras(colorScheme: ColorScheme, isDark: Boolean): TermiVaultExtras =
+private fun buildExtras(colorScheme: ColorScheme): TermiVaultExtras =
     TermiVaultExtras(
-        statusConnected = if (isDark) DarkStatusConnected else LightStatusConnected,
-        statusConnecting = if (isDark) DarkStatusConnecting else LightStatusConnecting,
+        statusConnected = DarkStatusConnected,
+        statusConnecting = DarkStatusConnecting,
         statusSftp = colorScheme.primary,
-        statusTunnel = if (isDark) DarkStatusTunnel else LightStatusTunnel,
-        statusLocal = if (isDark) DarkStatusLocal else LightStatusLocal,
-        statusTelnet = if (isDark) DarkStatusTelnet else LightStatusTelnet,
+        statusTunnel = DarkStatusTunnel,
+        statusLocal = DarkStatusLocal,
+        statusTelnet = DarkStatusTelnet,
         keycapSurface = colorScheme.surfaceContainer,
         keycapLatched = colorScheme.primaryContainer,
         onKeycapLatched = colorScheme.onPrimaryContainer,
@@ -139,10 +101,10 @@ private fun buildExtras(colorScheme: ColorScheme, isDark: Boolean): TermiVaultEx
         terminalDarkOverlayInk = TerminalDarkOverlayInk,
         terminalLightOverlayInk = TerminalLightOverlayInk,
         terminalPreviewFooterTint = TerminalPreviewFooterTint,
-        isDark = isDark
+        isDark = true
     )
 
-val LocalTermiVaultExtras = staticCompositionLocalOf { buildExtras(TermiVaultDarkScheme, isDark = true) }
+val LocalTermiVaultExtras = staticCompositionLocalOf { buildExtras(TermiVaultDarkScheme) }
 
 val TermiVaultThemeExtras: TermiVaultExtras
     @Composable
@@ -178,27 +140,24 @@ fun rememberReducedMotion(): Boolean {
 
 @Composable
 fun TermiVaultTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     amoledBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val baseScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> TermiVaultDarkScheme
-        else -> TermiVaultLightScheme
+    val baseScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicDarkColorScheme(context)
+    } else {
+        TermiVaultDarkScheme
     }
-    val useAmoled = darkTheme && amoledBlack
-    val colorScheme = remember(baseScheme, useAmoled) {
-        if (useAmoled) baseScheme.toAmoledBlack() else baseScheme
+    val colorScheme = remember(baseScheme, amoledBlack) {
+        if (amoledBlack) baseScheme.toAmoledBlack() else baseScheme
     }
-    val extras = remember(colorScheme, darkTheme) { buildExtras(colorScheme, isDark = darkTheme) }
+    val extras = remember(colorScheme) { buildExtras(colorScheme) }
 
     CompositionLocalProvider(
         LocalTermiVaultExtras provides extras,
-        LocalTonalElevationEnabled provides !useAmoled
+        LocalTonalElevationEnabled provides !amoledBlack
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

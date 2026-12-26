@@ -767,7 +767,6 @@ class TermiVaultViewModel(
     // --- Preferences Updates ---
     fun completeOnboarding() = viewModelScope.launch { prefsRepository.setOnboardingCompleted(true) }
     fun replayOnboarding() = viewModelScope.launch { prefsRepository.setOnboardingCompleted(false) }
-    fun setAppThemeMode(mode: com.termiusx.data.preferences.AppThemeMode) = viewModelScope.launch { prefsRepository.updateAppThemeMode(mode) }
     fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateAmoledBlack(enabled) }
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { prefsRepository.updateDynamicColor(enabled) }
     fun setDefaultTheme(themeId: String) = viewModelScope.launch { prefsRepository.updateTheme(themeId) }

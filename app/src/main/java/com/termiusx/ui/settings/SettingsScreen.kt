@@ -14,7 +14,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,8 +39,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -109,7 +106,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.termiusx.BuildConfig
 import com.termiusx.R
-import com.termiusx.data.preferences.AppThemeMode
 import com.termiusx.data.preferences.HardwareKeyAction
 import com.termiusx.data.preferences.ShakeAction
 import com.termiusx.data.preferences.UserPreferences
@@ -117,7 +113,6 @@ import com.termiusx.ssh.SshConnectionEngine
 import com.termiusx.ui.TermiVaultViewModel
 import com.termiusx.ui.components.ConfirmDestructiveDialog
 import com.termiusx.ui.components.ExpressiveIconMedallion
-import com.termiusx.ui.components.ExpressiveSegmentedPillGroup
 import com.termiusx.ui.components.SectionHeading
 import com.termiusx.ui.components.TerminalAppearanceSheet
 import com.termiusx.ui.components.expressiveGroupShape
@@ -244,7 +239,6 @@ fun SettingsScreen(
                         activeSessionCount = activeSessionCount,
                         deviceSupportsBiometric = deviceSupportsBiometric,
                         batteryOptimizationIgnored = batteryOptimizationIgnored,
-                        onAppThemeModeChange = { viewModel.setAppThemeMode(it) },
                         onAmoledBlackChange = { viewModel.setAmoledBlack(it) },
                         onDynamicColorChange = { viewModel.setDynamicColor(it) },
                         onOpenColorSchemes = { appearanceSheetTab = 0 },
@@ -332,7 +326,6 @@ fun SettingsScreen(
                         activeSessionCount = activeSessionCount,
                         deviceSupportsBiometric = deviceSupportsBiometric,
                         batteryOptimizationIgnored = batteryOptimizationIgnored,
-                        onAppThemeModeChange = { viewModel.setAppThemeMode(it) },
                         onAmoledBlackChange = { viewModel.setAmoledBlack(it) },
                         onDynamicColorChange = { viewModel.setDynamicColor(it) },
                         onOpenColorSchemes = { appearanceSheetTab = 0 },
@@ -495,7 +488,6 @@ private fun MainSettingsDirectory(
     activeSessionCount: Int,
     deviceSupportsBiometric: Boolean,
     batteryOptimizationIgnored: Boolean,
-    onAppThemeModeChange: (AppThemeMode) -> Unit,
     onAmoledBlackChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onOpenColorSchemes: () -> Unit,
@@ -524,11 +516,6 @@ private fun MainSettingsDirectory(
     }
     val hasPin = prefs.appPinHash.isNotBlank()
     val lockActive = (prefs.biometricLockEnabled && deviceSupportsBiometric) || hasPin
-    val isEffectiveDark = when (prefs.appThemeMode) {
-        AppThemeMode.DARK -> true
-        AppThemeMode.LIGHT -> false
-        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
     val backupSummary = remember(hostsCount, keysCount, snippetsCount) {
         val parts = buildList {
             if (hostsCount > 0) add("$hostsCount ${if (hostsCount == 1) "server" else "servers"}")
@@ -569,85 +556,32 @@ private fun MainSettingsDirectory(
 
             Spacer(Modifier.height(20.dp))
 
-            // 1. APPEARANCE (Light / Dark / System + OLED True Black + Android 12+ Dynamic Color)
+            // 1. APPEARANCE (AMOLED Dark + Android 12+ Dynamic Colors)
             SectionHeading("Appearance", modifier = Modifier.padding(bottom = 8.dp))
-            val showAmoled = isEffectiveDark
             val showDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val appearanceRows = 1 + (if (showAmoled) 1 else 0) + (if (showDynamic) 1 else 0)
+            val appearanceRows = 1 + (if (showDynamic) 1 else 0)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = expressiveGroupShape(0, appearanceRows),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ExpressiveIconMedallion(
-                                icon = if (isEffectiveDark) Icons.Filled.DarkMode else Icons.Filled.LightMode,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                size = 40.dp,
-                                iconSize = 20.dp,
-                                shape = CircleShape
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "App Theme",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = when (prefs.appThemeMode) {
-                                        AppThemeMode.DARK -> "Midnight Navy dark interface"
-                                        AppThemeMode.LIGHT -> "Crisp daylight light interface"
-                                        AppThemeMode.SYSTEM -> "Follows Android system theme"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        ExpressiveSegmentedPillGroup(
-                            options = AppThemeMode.entries,
-                            selected = prefs.appThemeMode,
-                            labelOf = { it.label },
-                            onSelect = onAppThemeModeChange
-                        )
-                    }
-                }
-                var rowIdx = 1
-                if (showAmoled) {
-                    SettingsToggleRow(
-                        index = rowIdx++,
-                        count = appearanceRows,
-                        icon = Icons.Filled.Contrast,
-                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        title = "True Black (OLED)",
-                        subtitle = "Pure #000000 canvas for OLED displays",
-                        checked = prefs.amoledBlackEnabled,
-                        onCheckedChange = onAmoledBlackChange,
-                        testTag = "toggle_amoled_black"
-                    )
-                }
+                SettingsToggleRow(
+                    index = 0,
+                    count = appearanceRows,
+                    icon = Icons.Filled.Contrast,
+                    iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    title = "AMOLED Dark",
+                    subtitle = "Pure black background for OLED screens",
+                    checked = prefs.amoledBlackEnabled,
+                    onCheckedChange = onAmoledBlackChange,
+                    testTag = "toggle_amoled_black"
+                )
                 if (showDynamic) {
                     SettingsToggleRow(
-                        index = rowIdx,
+                        index = 1,
                         count = appearanceRows,
                         icon = Icons.Filled.ColorLens,
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        title = "Match Wallpaper Colors",
-                        subtitle = "Tint app accents automatically from your wallpaper",
+                        title = "Dynamic Colors",
+                        subtitle = "Match colors with your wallpaper",
                         checked = prefs.dynamicColorEnabled,
                         onCheckedChange = onDynamicColorChange,
                         testTag = "toggle_dynamic_color"

@@ -213,16 +213,20 @@ fun VaultsScreen(
     var pendingAutoOpenTabId by remember { mutableStateOf<String?>(null) }
 
     // Remote hosts (both new and returning) animate their squircle icon ring on Vaults first,
-    // then jump straight into Terminal the moment SSH connects (or open the error sheet on failure).
+    // then jump straight into Terminal only when SSH connects (errors show over the current screen).
     LaunchedEffect(activeTerminalTabs, pendingAutoOpenTabId) {
         val targetId = pendingAutoOpenTabId ?: return@LaunchedEffect
         val tab = activeTerminalTabs.firstOrNull { it.id == targetId }
-        if (tab == null) {
-            pendingAutoOpenTabId = null
-        } else if (tab.status == SessionStatus.CONNECTED || tab.status == SessionStatus.ERROR) {
-            viewModel.sessionManager.selectTerminalTab(tab.id)
-            pendingAutoOpenTabId = null
-            onOpenTerminalWorkspace()
+        when {
+            tab == null -> pendingAutoOpenTabId = null
+            tab.status == SessionStatus.CONNECTED -> {
+                viewModel.sessionManager.selectTerminalTab(tab.id)
+                pendingAutoOpenTabId = null
+                onOpenTerminalWorkspace()
+            }
+            tab.status == SessionStatus.ERROR -> {
+                pendingAutoOpenTabId = null
+            }
         }
     }
 

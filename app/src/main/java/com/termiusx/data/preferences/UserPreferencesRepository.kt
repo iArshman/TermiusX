@@ -63,15 +63,8 @@ enum class HostSortMode(val label: String) {
     PROTOCOL("Protocol")
 }
 
-enum class AppThemeMode(val label: String) {
-    DARK("Dark"),
-    LIGHT("Light"),
-    SYSTEM("System")
-}
-
 data class UserPreferences(
     val hasCompletedOnboarding: Boolean = false,
-    val appThemeMode: AppThemeMode = AppThemeMode.DARK,
     val amoledBlackEnabled: Boolean = false,
     val dynamicColorEnabled: Boolean = false,
     val defaultThemeId: String = "termius_dark",
@@ -120,7 +113,6 @@ data class UserPreferences(
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val ONBOARDING_DONE = booleanPreferencesKey("has_completed_onboarding")
-        val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black_enabled")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color_enabled")
         val DEFAULT_THEME = stringPreferencesKey("default_theme_id")
@@ -171,9 +163,6 @@ class UserPreferencesRepository(private val context: Context) {
         .map { prefs ->
         UserPreferences(
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
-            appThemeMode = prefs[Keys.APP_THEME_MODE]?.let {
-                runCatching { AppThemeMode.valueOf(it) }.getOrNull()
-            } ?: AppThemeMode.DARK,
             amoledBlackEnabled = prefs[Keys.AMOLED_BLACK] ?: false,
             dynamicColorEnabled = prefs[Keys.DYNAMIC_COLOR] ?: false,
             defaultThemeId = prefs[Keys.DEFAULT_THEME] ?: "termius_dark",
@@ -235,7 +224,6 @@ class UserPreferencesRepository(private val context: Context) {
     }.catch { emit(UserPreferences()) }
 
     suspend fun setOnboardingCompleted(completed: Boolean) = context.dataStore.edit { it[Keys.ONBOARDING_DONE] = completed }
-    suspend fun updateAppThemeMode(mode: AppThemeMode) = context.dataStore.edit { it[Keys.APP_THEME_MODE] = mode.name }
     suspend fun updateAmoledBlack(enabled: Boolean) = context.dataStore.edit { it[Keys.AMOLED_BLACK] = enabled }
     suspend fun updateDynamicColor(enabled: Boolean) = context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
     suspend fun updateTheme(themeId: String) = context.dataStore.edit { it[Keys.DEFAULT_THEME] = themeId }
